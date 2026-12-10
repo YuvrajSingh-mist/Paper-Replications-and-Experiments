@@ -23,7 +23,7 @@ from typing import Any
 
 logger = logging.getLogger("posttrain.eval.artifacts")
 
-DEFAULT_REPO = "YuvrajSingh-mist/smollm-gsm8k-lm-eval"
+DEFAULT_REPO = "YuvrajSingh9886/smollm-gsm8k-lm-eval"
 SKIP_RUN_PREFIXES = ("bench-",)
 SKIP_RUN_SUBSTRINGS = ("-partial-",)
 

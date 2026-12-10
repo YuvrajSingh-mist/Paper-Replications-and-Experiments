@@ -27,5 +27,5 @@ log_samples: false
 
 # After each eval finishes, upload this run folder to a HF *dataset* repo.
 # Override with env HF_EVAL_DATASET=org/name (empty string disables).
-hf_eval_dataset: YuvrajSingh-mist/smollm-gsm8k-lm-eval
+hf_eval_dataset: YuvrajSingh9886/smollm-gsm8k-lm-eval
 hf_eval_dataset_private: false

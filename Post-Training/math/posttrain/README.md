@@ -60,7 +60,7 @@ Eval dumps land under `outputs/lm_eval/` (gitignored). When `hf_eval_dataset` is
 ```bash
 hf auth login   # once
 uv run eval-push --root outputs/lm_eval
-# → https://huggingface.co/datasets/YuvrajSingh-mist/smollm-gsm8k-lm-eval
+# → https://huggingface.co/datasets/YuvrajSingh9886/smollm-gsm8k-lm-eval
 ```
 
 ## Worklog
