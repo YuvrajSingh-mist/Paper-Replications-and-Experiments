@@ -129,11 +129,12 @@ MC/ifeval above are still under `…-gold/`. GSM8K for the suite was refreshed w
 | Few-shot seeds | 7, 42, 1234 (mean±std over seeds) |
 | Decode | greedy · batch=32 · max_gen=512 |
 | Output | `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/` |
+| HF artifacts | https://huggingface.co/datasets/YuvrajSingh9886/smollm-gsm8k-lm-eval |
 | Status | Done |
 
 **Scores (n=1319, mean±std over 3 few-shot seeds)**
 
-| k | flex (mean±std) | strict (mean±std) |
+| k | flex | strict (`<answer>`) |
 | ---: | ---: | ---: |
 | 1 | 0.0184±0.0027 | 0.0015±0.0008 |
 | 2 | 0.0134±0.0012 | 0.0048±0.0012 |
@@ -151,19 +152,16 @@ MC/ifeval above are still under `…-gold/`. GSM8K for the suite was refreshed w
 | 4 | 0.0190 | 0.0159 | 0.0227 | 0.0053 | 0.0045 | 0.0091 |
 | 5 | 0.0174 | 0.0167 | 0.0174 | 0.0045 | 0.0038 | 0.0053 |
 
-**Trace format (mean±std over 3 seeds)** — each cell: matching count; **flex** / **strict** accuracy over full n=1319 (same scale as the score table)
+**Trace format (mean±std count / % over 3 seeds, n=1319)**
 
 | Pattern | k=1 | k=2 | k=3 | k=4 | k=5 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | n=134±5.8 (10.18±0.44%); flex 0.0015±0.0008; strict 0.0015±0.0008 | n=360±13.7 (27.32±1.03%); flex 0.0056±0.0016; strict 0.0048±0.0012 | n=355±7.8 (26.91±0.59%); flex 0.0061±0.0008; strict 0.0043±0.0009 | n=345±5.7 (26.13±0.43%); flex 0.0081±0.0019; strict 0.0063±0.0024 | n=327±15.1 (24.82±1.15%); flex 0.0053±0.0008; strict 0.0040±0.0004 |
-| Both `<answer>`…`</answer>` | n=139±9.1 (10.56±0.69%); flex 0.0015±0.0008; strict 0.0015±0.0008 | n=323±5.1 (24.51±0.39%); flex 0.0048±0.0012; strict 0.0048±0.0012 | n=321±5.1 (24.31±0.39%); flex 0.0045±0.0008; strict 0.0043±0.0009 | n=308±5.1 (23.38±0.39%); flex 0.0068±0.0020; strict 0.0063±0.0024 | n=296±10.1 (22.42±0.76%); flex 0.0045±0.0008; strict 0.0045±0.0008 |
-| Proper format (reasoning **and** answer tags) | n=119±9.5 (9.00±0.72%); flex 0.0015±0.0008; strict 0.0015±0.0008 | n=319±5.3 (24.18±0.40%); flex 0.0048±0.0012; strict 0.0048±0.0012 | n=318±4.5 (24.08±0.34%); flex 0.0045±0.0008; strict 0.0043±0.0009 | n=307±4.5 (23.30±0.34%); flex 0.0068±0.0020; strict 0.0063±0.0024 | n=294±11.8 (22.29±0.89%); flex 0.0040±0.0004; strict 0.0040±0.0004 |
-| No tags, step-by-step prose | n=670±13.2 (50.80±1.00%); flex 0.0104±0.0022; strict 0.0000 | n=76±8.4 (5.79±0.64%); flex 0.0005±0.0004; strict 0.0000 | n=45±3.2 (3.39±0.24%); flex 0.0003±0.0004; strict 0.0000 | n=42±3.6 (3.18±0.27%); flex 0.0003±0.0004; strict 0.0000 | n=38±3.6 (2.88±0.27%); flex 0.0008±0.0008; strict 0.0000 |
-| **Overall (all 1319)** | flex 0.0184±0.0027; strict 0.0015±0.0008 | flex 0.0134±0.0012; strict 0.0048±0.0012 | flex 0.0179±0.0009; strict 0.0043±0.0009 | flex 0.0192±0.0034; strict 0.0063±0.0024 | flex 0.0172±0.0004; strict 0.0045±0.0008 |
+| Both `<reasoning>`…`</reasoning>` | 134±5.8 (10.2±0.4%) | 360±13.7 (27.3±1.0%) | 355±7.8 (26.9±0.6%) | 345±5.7 (26.1±0.4%) | 327±15.1 (24.8±1.1%) |
+| Both `<answer>`…`</answer>` | 139±9.1 (10.6±0.7%) | 323±5.1 (24.5±0.4%) | 321±5.1 (24.3±0.4%) | 308±5.1 (23.4±0.4%) | 296±10.1 (22.4±0.8%) |
+| Proper format (reasoning **and** answer tags) | 119±9.5 (9.0±0.7%) | 319±5.3 (24.2±0.4%) | 318±4.5 (24.1±0.3%) | 307±4.5 (23.3±0.3%) | 294±11.8 (22.3±0.9%) |
+| No tags, step-by-step prose | 670±13.2 (50.8±1.0%) | 76±8.4 (5.8±0.6%) | 45±3.2 (3.4±0.2%) | 42±3.6 (3.2±0.3%) | 38±3.6 (2.9±0.3%) |
 
-**How to read a cell:** `n=360±14 (27.3±1.0%)` = how many gens matched the pattern. `flex 0.0055±0.0016; strict 0.0048±0.0012` = fraction of the **full** test set that both matched the pattern **and** were correct (mean±std across seeds).
-
-**Read:** Best mean strict ≈ **k=4** (0.0063±0.0024).
+**Read:** Best mean strict ≈ **k=4** (0.0063±0.0024; flex 0.0192±0.0034). Proper format ~24% for k≥2; most never close tags at k=1 (prose ~51%).
 
 
 ### Reward-format checks (post SFT/GRPO)
