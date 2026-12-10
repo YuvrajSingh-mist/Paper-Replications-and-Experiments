@@ -11,6 +11,7 @@ __pycache__/
 # run artifacts
 outputs/*
 !outputs/.gitkeep
+outputs/_hf_eval_staging/
 .grpo_debug/
 *.pt
 *.safetensors

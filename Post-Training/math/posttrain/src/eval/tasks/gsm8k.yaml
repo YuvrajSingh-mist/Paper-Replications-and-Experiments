@@ -35,6 +35,8 @@ generation_kwargs:
     - "<|im_end|>"
   do_sample: false
   temperature: 0.0
+  # Matches model generation_config / eval.yaml; k=5 prompt leaves ~734 tok room in 2048.
+  max_gen_toks: 512
 repeats: 1
 num_fewshot: 5
 filter_list:

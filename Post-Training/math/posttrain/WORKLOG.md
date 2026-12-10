@@ -115,9 +115,54 @@ Goal: baseline **SmolLM v1 360M-Instruct** (older than SmolLM2) before our SFT/G
 | arc_challenge | acc / acc_norm | 0.288 / 0.317 |
 | piqa | acc / acc_norm | 0.700 / 0.702 |
 | ifeval | prompt / inst strict | 0.133 / 0.239 |
-| gsm8k | exact_match flexible / strict (`<answer>`) | **0.0220 / 0.0038** |
+| gsm8k | (moved — see k-shot sub-exp below) | — |
 
-**Read (prior tagged prompt, 1-shot):** flex ~2.2% / strict ~0.4%. GSM8K-only `…-reasoning-gsm8k-k1/` removed as redundant; `…-gold/gsm8k` is being rerun with the GRPO-style system prompt + `<reasoning>`/`<answer>` (2026-12-10).
+MC/ifeval above are still under `…-gold/`. GSM8K for the suite was refreshed with the GRPO-style prompt and relocated into the k-shot sub-exp folder.
+
+### Run — GRPO-prompt GSM8K k-shot × 3 few-shot seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `HuggingFaceTB/SmolLM-360M-Instruct` |
+| Prompt | GRPO-style system (mentions few-shot demos) + question; gold uses `<reasoning>`/`<answer>` |
+| Shots | k = 1, 2, 3, 4, 5 |
+| Few-shot seeds | 7, 42, 1234 (mean±std over seeds) |
+| Decode | greedy · batch=32 · max_gen=512 |
+| Output | `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/` |
+| Status | Done |
+
+**Scores (n=1319, mean±std over 3 few-shot seeds)**
+
+| k | flex | strict (`<answer>`) |
+| ---: | ---: | ---: |
+| 1 | 0.0184±0.0027 | 0.0015±0.0008 |
+| 2 | 0.0134±0.0012 | 0.0048±0.0012 |
+| 3 | 0.0179±0.0009 | 0.0043±0.0009 |
+| 4 | 0.0192±0.0034 | 0.0063±0.0024 |
+| 5 | 0.0172±0.0004 | 0.0045±0.0008 |
+
+**Per-seed scores**
+
+| k | flex s=7 | flex s=42 | flex s=1234 | strict s=7 | strict s=42 | strict s=1234 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.0182 | 0.0212 | 0.0159 | 0.0023 | 0.0008 | 0.0015 |
+| 2 | 0.0144 | 0.0121 | 0.0136 | 0.0045 | 0.0038 | 0.0061 |
+| 3 | 0.0174 | 0.0174 | 0.0190 | 0.0038 | 0.0038 | 0.0053 |
+| 4 | 0.0190 | 0.0159 | 0.0227 | 0.0053 | 0.0045 | 0.0091 |
+| 5 | 0.0174 | 0.0167 | 0.0174 | 0.0045 | 0.0038 | 0.0053 |
+
+**Trace format (mean±std over seeds, n=1319)** — each cell: count matching pattern; **flex** / **strict** correct among those
+
+| Pattern | k=1 | k=2 | k=3 | k=4 | k=5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Both `<reasoning>`…`</reasoning>` | 134±5.8 (10.2±0.4%); flex 2.0±1.0; strict 2.0±1.0 | 360±13.7 (27.3±1.0%); flex 7.3±2.1; strict 6.3±1.5 | 355±7.8 (26.9±0.6%); flex 8.0±1.0; strict 5.7±1.2 | 345±5.7 (26.1±0.4%); flex 10.7±2.5; strict 8.3±3.2 | 327±15.1 (24.8±1.1%); flex 7.0±1.0; strict 5.3±0.6 |
+| Both `<answer>`…`</answer>` | 139±9.1 (10.6±0.7%); flex 2.0±1.0; strict 2.0±1.0 | 323±5.1 (24.5±0.4%); flex 6.3±1.5; strict 6.3±1.5 | 321±5.1 (24.3±0.4%); flex 6.0±1.0; strict 5.7±1.2 | 308±5.1 (23.4±0.4%); flex 9.0±2.6; strict 8.3±3.2 | 296±10.1 (22.4±0.8%); flex 6.0±1.0; strict 6.0±1.0 |
+| Proper format (reasoning **and** answer tags) | 119±9.5 (9.0±0.7%); flex 2.0±1.0; strict 2.0±1.0 | 319±5.3 (24.2±0.4%); flex 6.3±1.5; strict 6.3±1.5 | 318±4.5 (24.1±0.3%); flex 6.0±1.0; strict 5.7±1.2 | 307±4.5 (23.3±0.3%); flex 9.0±2.6; strict 8.3±3.2 | 294±11.8 (22.3±0.9%); flex 5.3±0.6; strict 5.3±0.6 |
+| No tags, step-by-step prose | 670±13.2 (50.8±1.0%); flex 13.7±2.9; strict 0.0 | 76±8.4 (5.8±0.6%); flex 0.7±0.6; strict 0.0 | 45±3.2 (3.4±0.2%); flex 0.3±0.6; strict 0.0 | 42±3.6 (3.2±0.3%); flex 0.3±0.6; strict 0.0 | 38±3.6 (2.9±0.3%); flex 1.0±1.0; strict 0.0 |
+| All examples (overall) | 1319; flex 24±3.5 (1.8±0.3%); strict 2±1.0 (0.2±0.1%) | 1319; flex 18±1.5 (1.3±0.1%); strict 6±1.5 (0.5±0.1%) | 1319; flex 24±1.2 (1.8±0.1%); strict 6±1.2 (0.4±0.1%) | 1319; flex 25±4.5 (1.9±0.3%); strict 8±3.2 (0.6±0.2%) | 1319; flex 23±0.6 (1.7±0.0%); strict 6±1.0 (0.5±0.1%) |
+
+**Read:** Among pattern-matching gens, flex/strict are conditional counts (not overall). Best mean strict ≈ **k=4** (0.0063±0.0024). Proper-format adoption ~24% for k≥2, but almost none of those also get the number right in `<answer>`.
+
 
 ### Reward-format checks (post SFT/GRPO)
 
@@ -280,7 +325,8 @@ Current reward (`gsm8k_reward` in `src/grpo/utils/rewards.py`): correctness from
 
 | ID / folder | Stage | Model | What | Outcome |
 | --- | --- | --- | --- | --- |
-| `outputs/lm_eval/SmolLM-360M-Instruct-gold/` | eval | SmolLM-360M-Instruct | full suite; GSM8K GRPO-style prompt | MC/ifeval done; gsm8k rerunning |
+| `outputs/lm_eval/SmolLM-360M-Instruct-gold/` | eval | SmolLM-360M-Instruct | full suite MC/ifeval | done (GSM8K moved out) |
+| `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5/` | eval | SmolLM-360M-Instruct | GRPO-prompt GSM8K k=1…5 | done — scores + per-k tag tables in Baselines |
 | — | SFT | SmolLM-360M-Instruct | GSM8K LoRA | not started |
 | — | GRPO | post-SFT | first correctness+format | not started |
 
@@ -307,3 +353,4 @@ Current reward (`gsm8k_reward` in `src/grpo/utils/rewards.py`): correctness from
 | 2026-12-10 | Briefly deleted `…-reasoning-gsm8k-k1/`; restored by copying identical gsm8k shard from `…-gold/`. |
 | 2026-12-10 | GSM8K eval prompt → GRPO-style system+question with `<reasoning>`/`<answer>`; removed redundant `…-reasoning-gsm8k-k1/`; rerunning `…-gold/gsm8k` (1-shot). |
 | 2026-12-10 | New sub-exp: after k=1..5 finish, move all GSM8K shards → `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5/` (`gsm8k`→`gsm8k-k1`). |
+| 2026-12-10 | k-shot sweep done + moved; per-k tag tables live in WORKLOG (no TAG_STATS.md). Best strict = k=4 (0.0091). |

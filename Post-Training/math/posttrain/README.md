@@ -53,6 +53,16 @@ SUITE=math ./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct
 ./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct --limit 8
 ```
 
+Eval dumps land under `outputs/lm_eval/` (gitignored). When `hf_eval_dataset` is set in
+`configs/eval.yaml`, each finished run is uploaded to that Hugging Face **dataset**
+(`runs/<run_name>/…`). Bulk sync:
+
+```bash
+hf auth login   # once
+uv run eval-push --root outputs/lm_eval
+# → https://huggingface.co/datasets/YuvrajSingh-mist/smollm-gsm8k-lm-eval
+```
+
 ## Worklog
 
 See [`WORKLOG.md`](./WORKLOG.md).

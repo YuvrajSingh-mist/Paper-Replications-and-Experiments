@@ -27,6 +27,7 @@ dependencies = [
 sft = "sft.train:main"
 grpo = "grpo.train:main"
 eval = "eval.run:main"
+eval-push = "eval.artifacts:main"
 
 [build-system]
 requires = ["hatchling"]

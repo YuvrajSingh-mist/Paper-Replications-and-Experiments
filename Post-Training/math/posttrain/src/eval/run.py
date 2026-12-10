@@ -26,8 +26,9 @@ MATH_TASKS = "gsm8k"
 # Same shape as src/grpo/data.py SYSTEM_PROMPT, with <reasoning> tags for this eval.
 GSM8K_SYSTEM_PROMPT = (
     "You are an assistant expert at solving math problems. "
-    "Think step by step inside <reasoning>...</reasoning>, then put the final numeric "
-    "answer inside <answer>...</answer>."
+    "Preceding user/assistant turns (if any) are few-shot examples — match their "
+    "format and style. Think step by step inside <reasoning>...</reasoning>, then put "
+    "the final numeric answer inside <answer>...</answer>."
 )
 
 
@@ -298,6 +299,12 @@ def main() -> None:
     parser.add_argument("--dtype", type=str, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--num-fewshot", type=int, default=None)
+    parser.add_argument(
+        "--fewshot-seed",
+        type=int,
+        default=None,
+        help="lm-eval fewshot_random_seed (4th seed slot). Default 1234.",
+    )
     parser.add_argument("--max-gen-toks", type=int, default=None)
     parser.add_argument("--no-chat-template", action="store_true")
     parser.add_argument("--log-samples", action="store_true", help="Save per-sample outputs")
@@ -328,6 +335,13 @@ def main() -> None:
     fewshot_kw: dict = {}
     if num_fewshot is not None:
         fewshot_kw["num_fewshot"] = int(num_fewshot)
+    fewshot_seed = (
+        args.fewshot_seed
+        if args.fewshot_seed is not None
+        else cfg.get("fewshot_seed")
+    )
+    if fewshot_seed is not None:
+        fewshot_kw["fewshot_random_seed"] = int(fewshot_seed)
 
     # Ensure ifeval extras are importable before lm_eval loads task YAML.
     try:
@@ -345,6 +359,8 @@ def main() -> None:
     logger.info("lm-eval model_args=%s device=%s batch_size=%s", model_args, device, batch_size)
     logger.info("tasks=%s", tasks)
     logger.info("output_dir=%s", out_path)
+    if "fewshot_random_seed" in fewshot_kw:
+        logger.info("fewshot_random_seed=%s", fewshot_kw["fewshot_random_seed"])
 
     from lm_eval import simple_evaluate
     from lm_eval.loggers import EvaluationTracker
@@ -358,6 +374,25 @@ def main() -> None:
     system_instruction = GSM8K_SYSTEM_PROMPT if task_list == ["gsm8k"] else None
     if system_instruction:
         logger.info("gsm8k system_instruction (GRPO-style, <reasoning>/<answer> tags)")
+
+    # SmolLM Instruct ships generation_config.max_new_tokens=512; that overrides
+    # lm-eval's max_length=ctx+max_gen_toks. Clear it so --max-gen-toks wins.
+    from lm_eval.models.huggingface import HFLM
+
+    _hflm_init = HFLM.__init__
+
+    def _hflm_init_cap(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        _hflm_init(self, *args, **kwargs)
+        gc = getattr(self.model, "generation_config", None)
+        if gc is not None and getattr(gc, "max_new_tokens", None) is not None:
+            logger.info(
+                "clearing model generation_config.max_new_tokens=%s (use max_gen_toks=%s)",
+                gc.max_new_tokens,
+                max_gen_toks,
+            )
+            gc.max_new_tokens = None
+
+    HFLM.__init__ = _hflm_init_cap  # type: ignore[method-assign]
 
     tracker = EvaluationTracker(output_path=str(out_path))
     results = simple_evaluate(
@@ -410,6 +445,23 @@ def main() -> None:
             if not str(k).endswith("_stderr") and k not in ("alias",)
         }
         logger.info("%s %s", task_name, flat)
+
+    # Optional: push this run folder to a HF dataset (configs/eval.yaml hf_eval_dataset).
+    import os
+
+    from eval.artifacts import push_single_run
+
+    hf_repo = cfg.get("hf_eval_dataset")
+    if "HF_EVAL_DATASET" in os.environ:
+        hf_repo = os.environ.get("HF_EVAL_DATASET") or None
+    if hf_repo:
+        url = push_single_run(
+            out_path,
+            repo_id=str(hf_repo),
+            private=bool(cfg.get("hf_eval_dataset_private", False)),
+        )
+        if url:
+            logger.info("HF dataset artifacts: %s", url)
 
 
 if __name__ == "__main__":
