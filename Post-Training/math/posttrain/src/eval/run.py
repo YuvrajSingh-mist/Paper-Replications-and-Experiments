@@ -17,10 +17,18 @@ logger = logging.getLogger("posttrain.eval")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "eval.yaml"
+# Local lm-eval YAMLs (e.g. gsm8k with <answer> tags) override stock tasks.
+CUSTOM_TASKS_DIR = EVAL_DIR / "tasks"
 SUITE_FILES = {
     "instruct": EVAL_DIR / "suites" / "instruct_tasks.txt",
 }
 MATH_TASKS = "gsm8k"
+# Same shape as src/grpo/data.py SYSTEM_PROMPT, with <reasoning> tags for this eval.
+GSM8K_SYSTEM_PROMPT = (
+    "You are an assistant expert at solving math problems. "
+    "Think step by step inside <reasoning>...</reasoning>, then put the final numeric "
+    "answer inside <answer>...</answer>."
+)
 
 
 def load_config(path: Path) -> dict:
@@ -340,20 +348,32 @@ def main() -> None:
 
     from lm_eval import simple_evaluate
     from lm_eval.loggers import EvaluationTracker
+    from lm_eval.tasks import TaskManager
+
+    task_manager = TaskManager(include_path=str(CUSTOM_TASKS_DIR))
+    logger.info("lm-eval custom tasks from %s", CUSTOM_TASKS_DIR)
+
+    task_list = [t.strip() for t in tasks.split(",") if t.strip()]
+    # Match GRPO chat layout (system + user question) without polluting MC/ifeval shards.
+    system_instruction = GSM8K_SYSTEM_PROMPT if task_list == ["gsm8k"] else None
+    if system_instruction:
+        logger.info("gsm8k system_instruction (GRPO-style, <reasoning>/<answer> tags)")
 
     tracker = EvaluationTracker(output_path=str(out_path))
     results = simple_evaluate(
         model="hf",
         model_args=model_args,
-        tasks=tasks.split(","),
+        tasks=task_list,
         device=device,
         batch_size=int(batch_size) if batch_size is not None else "auto",
         limit=limit,
         apply_chat_template=apply_chat,
         fewshot_as_multiturn=apply_chat,
+        system_instruction=system_instruction,
         gen_kwargs=f"max_gen_toks={int(max_gen_toks)},do_sample=False,temperature=0.0",
         log_samples=log_samples,
         evaluation_tracker=tracker,
+        task_manager=task_manager,
         confirm_run_unsafe_code=True,
         **fewshot_kw,
     )

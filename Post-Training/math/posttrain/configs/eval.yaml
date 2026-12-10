@@ -13,6 +13,7 @@ tasks: null
 # Same batch for MC + generative (split script also forces this).
 batch_size: 8
 # null → each task's lm-eval default (gsm8k=5). Split script passes --num-fewshot 1 for gsm8k.
+# gsm8k: GRPO-style system+question; <reasoning>/<answer> tags (src/eval/tasks/gsm8k.yaml).
 num_fewshot: null
 max_gen_toks: 256
 max_samples: null            # set e.g. 8 for a smoke eval

@@ -47,14 +47,14 @@ Think step by step inside <think>...</think>, then put the final numeric
 answer inside <answer>...</answer>.
 ```
 
-Gold GSM8K strings are split on `#### <number>`; reasoning goes in `<think>`, final in `<answer>`.
+Dataset gold still uses `#### <number>`; **eval** rewrites to `<reasoning>…</reasoning>` + `<answer>…</answer>` (`src/eval/tasks/gsm8k.yaml`). SFT data path still mentions `<think>` in places — align train ↔ eval tags before SFT.
 
-| Check (to fill after baselines) | Qwen2.5-0.5B-Instruct | Notes |
+| Check (SmolLM-360M-Instruct base, 1-shot) | Score | Notes |
 | --- | --- | --- |
-| right number anywhere | TBD | lenient |
-| right number inside `<answer>` | TBD | strict parse |
-| exact tag format | TBD | `<think>` + `<answer>` |
-| right answer **and** exact format | TBD | train target |
+| right number anywhere (flex) | 0.0220 | lenient extract |
+| right number inside `<answer>` (strict) | 0.0038 | format cliff |
+| exact tag format | ~0 cold | needs SFT |
+| older stock `####` strict (deleted) | was 0.0129 | not our train format; folder removed |
 
 ---
 
@@ -94,17 +94,30 @@ WORKLOG.md             this file
 
 Goal: baseline **SmolLM v1 360M-Instruct** (older than SmolLM2) before our SFT/GRPO — story is RL / math post-train on a small older instruct model, not chasing SmolLM2 card parity.
 
-### Our lm-eval run (in progress)
+**Why tagged GSM8K:** training/rewards will require `<reasoning>…</reasoning>` then `<answer>…</answer>`. Stock lm-eval `####` overstates format match. Custom `src/eval/tasks/gsm8k.yaml` rewrites prompt + few-shot gold; **`strict-match` extracts only from `<answer>`**. An earlier full-suite run with stock `####` (flex/strict **0.0205 / 0.0129**) was **deleted** and replaced so the suite baseline uses the same 1-shot tagged contract as the GSM8K-only probe.
+
+### Run A — full instruct suite (tagged GSM8K, 1-shot)
 
 | Field | Value |
 | --- | --- |
 | Model | `HuggingFaceTB/SmolLM-360M-Instruct` |
-| Suite | instruct (fast): `ifeval`, `hellaswag`, `arc`, `piqa_hf`, `gsm8k\|5` — no BBH / MMLU-Pro |
-| Device | MPS, lm-eval `batch_size=32` (≈8×4), `max_length=2048` |
-| Log | `outputs/lm_eval/SmolLM-360M-Instruct/run.log` |
-| Status | Clean full split in `tmux` `lm_eval-split` |
-| Layout | `…/SmolLM-360M-Instruct/{hellaswag,gen,mc}/` → `results/` + `details/` |
-| Results | TBD → paste table here when done |
+| Suite | per-task: `ifeval`, `hellaswag`, `arc_easy`, `arc_challenge`, `piqa`, `gsm8k` |
+| GSM8K format | `<reasoning>` + `<answer>` (`src/eval/tasks/gsm8k.yaml`) |
+| GSM8K shots | **1-shot**; chat template on |
+| Device | MPS, `batch_size=8`, `max_gen_toks=256` |
+| Output | `outputs/lm_eval/SmolLM-360M-Instruct-gold/` |
+| Status | Done (rerun 2026-11-28) |
+
+| Task | Metric | Score |
+| --- | --- | ---: |
+| hellaswag | acc_norm | 0.486 |
+| arc_easy | acc / acc_norm | 0.543 / 0.471 |
+| arc_challenge | acc / acc_norm | 0.288 / 0.317 |
+| piqa | acc / acc_norm | 0.700 / 0.702 |
+| ifeval | prompt / inst strict | 0.133 / 0.239 |
+| gsm8k | exact_match flexible / strict (`<answer>`) | **0.0220 / 0.0038** |
+
+**Read (prior tagged prompt, 1-shot):** flex ~2.2% / strict ~0.4%. GSM8K-only `…-reasoning-gsm8k-k1/` removed as redundant; `…-gold/gsm8k` is being rerun with the GRPO-style system prompt + `<reasoning>`/`<answer>` (2026-12-10).
 
 ### Reward-format checks (post SFT/GRPO)
 
@@ -249,17 +262,14 @@ Current reward (`gsm8k_reward` in `src/grpo/utils/rewards.py`): correctness from
 
 - [x] Repo layout: SFT + GRPO + lm-eval on Mac Minis
 - [x] GSM8K conversational SFT data + reward helpers
-- [x] lm-eval entrypoint; SmolLM2-style instruct suite chosen
+- [x] lm-eval entrypoint; per-task instruct suite on MPS
 - [x] Token-length study → generation cap **512**
 - [x] Worklog started (this file)
-
-**In flight**
-
-- [ ] Finish SmolLM-360M-Instruct lm-eval → fill baseline table
+- [x] Baseline `…-gold/` full suite (GSM8K shard refreshed for GRPO-style prompt)
 
 **Next**
 
-- [ ] SFT warm-up on GSM8K (SmolLM-360M-Instruct)
+- [ ] SFT warm-up on GSM8K (SmolLM-360M-Instruct) toward `<reasoning>`/`<answer>` (align train tags with eval)
 - [ ] First GRPO run + rollout autopsy (format vs math)
 - [ ] Presample / filter empty-advantage groups
 - [ ] Iterate rewards; compare to reference worklog lessons
@@ -270,7 +280,7 @@ Current reward (`gsm8k_reward` in `src/grpo/utils/rewards.py`): correctness from
 
 | ID / folder | Stage | Model | What | Outcome |
 | --- | --- | --- | --- | --- |
-| `outputs/lm_eval/SmolLM-360M-Instruct/` | eval | SmolLM-360M-Instruct | lm-eval instruct (slim) | running |
+| `outputs/lm_eval/SmolLM-360M-Instruct-gold/` | eval | SmolLM-360M-Instruct | full suite; GSM8K GRPO-style prompt | MC/ifeval done; gsm8k rerunning |
 | — | SFT | SmolLM-360M-Instruct | GSM8K LoRA | not started |
 | — | GRPO | post-SFT | first correctness+format | not started |
 
@@ -289,3 +299,11 @@ Current reward (`gsm8k_reward` in `src/grpo/utils/rewards.py`): correctness from
 | 2026-11-26 | Renamed `eval/smollm2`→`eval/suites`, `qwen_eval`→`smol_eval` (`smol-eval` entry; `qwen-math-eval` alias). |
 | 2026-11-26 | Model-agnostic rename: `qwen/`→`posttrain/`, packages `sft`/`grpo`/`math_eval`, entry `math-eval`; outputs still use model basename. Restarted split eval. |
 | 2026-11-26 | `math_eval`→`eval`, task lists→`suites/`, drop `scripts/eval.sh`; branch-per-experiment (`smollm-gsm8k`). |
+| 2026-11-27 | Switched harness to Eleuther **lm-eval**; per-task folders default; fixed EvaluationTracker saves + readable `answers_*.json`. |
+| 2026-11-27 | Custom `src/eval/tasks/gsm8k.yaml`: prompt/few-shot use `<reasoning>`+`<answer>`; strict-match = answer tags only. |
+| 2026-11-27 | GSM8K-only tagged probe (`…-reasoning-gsm8k-k1/`): flex 0.0220 / strict 0.0038 (same recipe later folded into gold). |
+| 2026-11-27 | Earlier stock-`####` full suite (flex/strict 0.0205/0.0129) recorded then **removed** so gold matches the tag contract. |
+| 2026-11-28 | **Run A** (`…-gold/`): full suite + tagged GSM8K 1-shot — gsm8k **0.0220 / 0.0038**. |
+| 2026-12-10 | Briefly deleted `…-reasoning-gsm8k-k1/`; restored by copying identical gsm8k shard from `…-gold/`. |
+| 2026-12-10 | GSM8K eval prompt → GRPO-style system+question with `<reasoning>`/`<answer>`; removed redundant `…-reasoning-gsm8k-k1/`; rerunning `…-gold/gsm8k` (1-shot). |
+| 2026-12-10 | New sub-exp: after k=1..5 finish, move all GSM8K shards → `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5/` (`gsm8k`→`gsm8k-k1`). |
