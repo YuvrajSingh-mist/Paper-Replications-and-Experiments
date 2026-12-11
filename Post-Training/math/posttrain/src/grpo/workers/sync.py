@@ -15,13 +15,11 @@ logger = logging.getLogger(__name__)
 
 
 def _expand_remote(path: str) -> str:
-    # Keep ~ for the remote shell; only normalize double slashes.
     return path.replace("//", "/")
 
 
 def rsync_adapter(local_dir: Path, user: str, host: str, remote_dir: str) -> None:
     remote = f"{user}@{host}:{_expand_remote(remote_dir)}/"
-    # Ensure remote parent exists.
     subprocess.run(
         ["ssh", f"{user}@{host}", f"mkdir -p {_expand_remote(remote_dir)}"],
         check=True,
@@ -118,7 +116,6 @@ class WeightSyncCallback(TrainerCallback):
         if state.global_step % self.every != 0:
             return control
         self.local_dir.mkdir(parents=True, exist_ok=True)
-        # PEFT / transformers both expose save_pretrained on the wrapped model.
         unwrapped = self.model
         if hasattr(unwrapped, "module"):
             unwrapped = unwrapped.module

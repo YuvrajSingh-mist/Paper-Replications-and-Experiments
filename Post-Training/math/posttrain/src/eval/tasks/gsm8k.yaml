@@ -1,7 +1,4 @@
-# Overrides stock lm-eval ``gsm8k`` (TaskManager include_path wins).
-# Prompt mirrors GRPO/SFT (system + question); tags are <reasoning>/<answer>
-# as used for this experiment (GRPO train text still says <think> in src/grpo).
-# strict-match extracts only from <answer> tags.
+# Custom lm-eval gsm8k: GRPO/SFT-style <reasoning>/<answer> tags (overrides stock).
 tag:
   - math_word_problems
 task: gsm8k
@@ -11,9 +8,7 @@ output_type: generate_until
 training_split: train
 fewshot_split: train
 test_split: test
-# User turn = question only; system_instruction is injected by src/eval/run.py for gsm8k-only runs.
 doc_to_text: "{{question}}"
-# Few-shot / gold: CoT in <reasoning>, final number in <answer>
 doc_to_target: "<reasoning>\n{{ answer.split('####')[0].rstrip() }}\n</reasoning>\n<answer>{{ answer.split('####')[-1].strip() }}</answer>"
 metric_list:
   - metric: exact_match
@@ -35,8 +30,7 @@ generation_kwargs:
     - "<|im_end|>"
   do_sample: false
   temperature: 0.0
-  # Matches model generation_config / eval.yaml; k=5 prompt leaves ~734 tok room in 2048.
-  max_gen_toks: 512
+  max_gen_toks: 1024
 repeats: 1
 num_fewshot: 5
 filter_list:

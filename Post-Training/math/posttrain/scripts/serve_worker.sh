@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Rollout Mac Mini — run after: ./setup.sh --worker
-#   MODEL=HuggingFaceTB/SmolLM-360M-Instruct PORT=8080 bash scripts/serve_worker.sh
+# vllm-metal rollout worker (run after ./setup.sh --worker).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-MODEL="${MODEL:-HuggingFaceTB/SmolLM-360M-Instruct}"
+MODEL="${MODEL:-HuggingFaceTB/SmolLM2-360M-Instruct}"
 PORT="${PORT:-8080}"
 ADAPTER_DIR="${ADAPTER_DIR:-$HOME/grpo_adapters/default/grpo}"
 LORA_NAME="${LORA_NAME:-grpo}"

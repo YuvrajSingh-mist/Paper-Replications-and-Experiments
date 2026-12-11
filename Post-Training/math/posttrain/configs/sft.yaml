@@ -1,12 +1,10 @@
-# TRL SFT on GSM8K — trainer Mac Mini (MPS).
-
-model_name: HuggingFaceTB/SmolLM-360M-Instruct
-# Checkpoint root; model id is only in model_name / result folders.
-output_dir: outputs/sft-gsm8k
+# TRL SFT on GSM8K — full-model FT (Mac Mini / MPS).
+model_name: HuggingFaceTB/SmolLM2-360M-Instruct
+output_dir: outputs/sft-gsm8k-full
 seed: 42
 
 lora:
-  enabled: true
+  enabled: false
   r: 16
   alpha: 32
   dropout: 0.05
@@ -19,29 +17,45 @@ lora:
     - up_proj
     - down_proj
 
+tracking:
+  backend: trackio
+  project: smollm-gsm8k-sft
+  run_name: sft-full-gsm8k
+  space_id: YuvrajSingh9886/smollm-gsm8k-trackio
+  also_wandb: false
+
+wandb:
+  project: smollm-gsm8k-sft
+  entity: null
+  run_name: sft-full-gsm8k
+  base_url: https://api.wandb.ai
+
 data:
   dataset_name: openai/gsm8k
   subset: main
   train_split: train
   eval_split: test
-  max_train_samples: null       # e.g. 256 for a smoke run
+  max_train_samples: null
   max_eval_samples: 256
 
 train:
-  learning_rate: 2.0e-4
-  per_device_train_batch_size: 1
-  per_device_eval_batch_size: 1
-  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-5
+  per_device_train_batch_size: 4
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 1
   num_train_epochs: 1
-  logging_steps: 10
+  logging_steps: 5
+  logging_first_step: true
+  log_level: info
   save_steps: 200
   eval_strategy: steps
   eval_steps: 200
-  # Full chat seq (system+user+assistant); GSM8K max≈595 — 512 truncates a few outliers
   max_length: 512
-  # Max *generated* tokens; GSM8K assistant max≈463
-  max_new_tokens: 512
   packing: false
-  assistant_only_loss: true     # loss only on assistant tokens
-  bf16: false
+  assistant_only_loss: true
+  gradient_checkpointing: true
+  dataloader_pin_memory: false
+  dataloader_num_workers: 0
+  bf16: true
   fp16: false
+  pad_to_multiple_of: 64

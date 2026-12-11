@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# One-shot setup for Apple Silicon Mac Minis.
-#
-#   ./setup.sh              # trainer box (uv + TRL/torch + lm-eval)
-#   ./setup.sh --worker     # rollout box (vllm-metal) for GRPO
-#   ./setup.sh --all        # both on the same machine
-#
+# Bootstrap a project-local .venv via uv (no system-wide pip installs).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,7 +12,13 @@ for arg in "$@"; do
     --all) MODE="all" ;;
     --train) MODE="train" ;;
     -h|--help)
-      sed -n '2,8p' "$0"
+      cat >&2 <<'EOF'
+Usage: ./setup.sh [--train | --worker | --all]
+
+  --train   (default) create .venv with uv sync (TRL, lm-eval, Optuna, Trackio)
+  --worker  install vllm-metal for GRPO rollout Macs
+  --all     both on one machine
+EOF
       exit 0
       ;;
     *)
@@ -35,45 +36,94 @@ case "$MODE" in
   all) need_train=1; need_worker=1 ;;
 esac
 
-echo "==> host check"
+echo "==> host"
 uname_s="$(uname -s)"
 uname_m="$(uname -m)"
+echo "    $(uname -a)"
 if [[ "$uname_s" != "Darwin" || "$uname_m" != "arm64" ]]; then
-  echo "warning: expected Apple Silicon macOS (Darwin/arm64), got ${uname_s}/${uname_m}" >&2
+  echo "warning: tuned for Apple Silicon (Darwin/arm64); got ${uname_s}/${uname_m}" >&2
 fi
+
+path_prepend() {
+  local d="$1"
+  [[ -d "$d" ]] || return 0
+  case ":${PATH}:" in
+    *":${d}:"*) ;;
+    *) export PATH="${d}:${PATH}" ;;
+  esac
+}
+
+# uv may land in any of these after a fresh install
+path_prepend "${HOME}/.local/bin"
+path_prepend "${HOME}/.cargo/bin"
+path_prepend "/opt/homebrew/bin"
+path_prepend "/usr/local/bin"
 
 ensure_uv() {
   if command -v uv >/dev/null 2>&1; then
-    echo "uv: $(uv --version)"
+    echo "uv: $(uv --version) @ $(command -v uv)"
     return
   fi
-  echo "==> installing uv"
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "curl is required to install uv" >&2
+    exit 1
+  fi
+  echo "==> installing uv (user install → ~/.local/bin)"
   curl -LsSf https://astral.sh/uv/install.sh | sh
-  export PATH="${HOME}/.local/bin:${PATH}"
+  path_prepend "${HOME}/.local/bin"
+  path_prepend "${HOME}/.cargo/bin"
   command -v uv >/dev/null 2>&1 || {
-    echo "uv install failed; install from https://docs.astral.sh/uv/ and re-run" >&2
+    echo "uv install failed; see https://docs.astral.sh/uv/" >&2
     exit 1
   }
+  echo "uv: $(uv --version)"
 }
 
 setup_train() {
-  echo "==> trainer env (uv sync: TRL SFT/GRPO + lm-eval)"
+  echo "==> trainer env (project .venv only — never system Python)"
   ensure_uv
   if [[ ! -f .python-version ]]; then
     echo "3.12" > .python-version
   fi
-  uv python install "$(cat .python-version)"
-  uv sync
+  local pyver
+  pyver="$(tr -d '[:space:]' < .python-version)"
+  echo "    python ${pyver} via uv"
+  uv python install "${pyver}"
+  # Isolates deps under ${ROOT}/.venv; editable install of this package
+  UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" uv sync --python "${pyver}"
+
+  local vpy="${ROOT}/.venv/bin/python"
+  if [[ ! -x "$vpy" ]]; then
+    echo "expected ${vpy} after uv sync" >&2
+    exit 1
+  fi
+  echo "    venv: ${ROOT}/.venv"
+  echo "    python: $(uv run python -c 'import sys; print(sys.executable)')"
+
+  uv run python - <<'PY'
+import importlib
+import sys
+from pathlib import Path
+
+exe = Path(sys.executable).resolve()
+if ".venv" not in exe.parts:
+    raise SystemExit(f"refusing non-venv interpreter: {exe}")
+for mod in ("torch", "transformers", "trl", "datasets", "lm_eval", "optuna", "trackio", "yaml"):
+    importlib.import_module(mod)
+print("imports ok:", ", ".join(["torch", "trl", "lm_eval", "optuna", "trackio"]))
+PY
+
   echo
-  echo "ready:"
-  echo "  bash scripts/train_sft.sh --max-steps 2"
-  echo "  ./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct --limit 8"
-  echo "  SUITE=math ./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct --limit 8"
-  echo "  bash scripts/train_grpo.sh --max-steps 1 --skip-initial-sync"
+  echo "ready (always use uv run / scripts — they target .venv):"
+  echo "  ./run.sh data"
+  echo "  ./run.sh sft --max-steps 2"
+  echo "  ./run.sh eval --limit 8"
+  echo "  ./run.sh grpo --max-steps 1 --skip-initial-sync"
 }
 
 setup_worker() {
-  echo "==> worker env (vllm-metal) — only needed for GRPO rollouts"
+  echo "==> worker env (vllm-metal) for remote GRPO rollouts"
+  ensure_uv
   if command -v brew >/dev/null 2>&1; then
     if ! brew tap | grep -q '^vllm-project/vllm-metal$'; then
       brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal
@@ -84,13 +134,14 @@ setup_worker() {
       echo "vllm-metal already installed via brew"
     fi
   else
-    echo "Homebrew not found — using upstream install.sh → ~/.venv-vllm-metal"
+    echo "Homebrew not found — upstream install.sh → ~/.venv-vllm-metal"
     curl -fsSL https://raw.githubusercontent.com/vllm-project/vllm-metal/main/install.sh | bash
   fi
 
   mkdir -p "${HOME}/grpo_adapters/default/grpo"
   echo
-  echo "worker ready: bash scripts/serve_worker.sh"
+  echo "worker ready: ./run.sh serve-worker"
+  echo "edit configs/grpo.yaml workers[] (host / user / url) for this LAN"
 }
 
 if (( need_train )); then setup_train; fi
@@ -98,4 +149,4 @@ if (( need_worker )); then setup_worker; fi
 
 echo
 echo "==> done (${MODE})"
-echo "configs: configs/sft.yaml | configs/grpo.yaml | configs/eval.yaml"
+echo "configs: configs/sft.yaml | configs/sft_optuna.yaml | configs/grpo.yaml | configs/eval.yaml"

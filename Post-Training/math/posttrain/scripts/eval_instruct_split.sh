@@ -1,22 +1,15 @@
 #!/usr/bin/env bash
-# Run instruct-suite tasks as separate processes so each run can flush
-# results/samples and free MPS RAM before the next.
-# Uses existing ./scripts/evals.sh only — no new Python/CLI flags.
-#
-#   ./scripts/eval_instruct_split.sh HuggingFaceTB/SmolLM-360M-Instruct
-#   ./scripts/eval_instruct_split.sh MODEL --limit 8
-#   SMOKE=1 ./scripts/eval_instruct_split.sh MODEL
-#
-# One output folder per task. Per-sample answers (--log-samples) only for ifeval+gsm8k.
-# Same batch_size=8 for every shard.
-#
+# Instruct-suite eval as one process per task (frees MPS between shards).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
-  sed -n '2,12p' "$0"
+  cat >&2 <<'EOF'
+Usage: ./scripts/eval_instruct_split.sh <model> [extra flags…]
+  SMOKE=1 ./scripts/eval_instruct_split.sh MODEL
+EOF
   exit 0
 fi
 
@@ -40,7 +33,6 @@ base_out="${OUT_BASE:-outputs/lm_eval/${safe_name}}"
 mkdir -p "${base_out}"
 
 BATCH="${BATCH:-8}"
-# name|tasks|log_samples(0|1)|num_fewshot_or_-
 shards=(
   "ifeval|ifeval|1|-"
   "hellaswag|hellaswag|0|-"

@@ -1,0 +1,20 @@
+---
+description: Posttrain ops — tmux for durable jobs; keep file purpose docs
+alwaysApply: true
+---
+
+# Durable runs
+
+Launch eval sweeps, SFT, Optuna, GRPO, and vLLM workers with `tmux new-session -d -s <name>`. `after_ksweep.sh` already starts Optuna in `tmux sft-optuna` and `optuna-monitor`. Do not leave these only in a Cursor-attached shell.
+
+# User alerts
+
+Cursor `AGENT_LOOP_WAKE_*` / `notify_on_output` only wake the agent when that shell is alive — not a reliable user ping. On complete/error, call `bash scripts/lib/notify.sh "<title>" "<message>"` from the tmux job (macOS Notification Center + `outputs/notify.log`).
+
+# Monitor cadence
+
+Choose intervals from **ETA** (see user rule `long-jobs-tmux`): event wakes primary; heartbeat ~10–20% of remaining ETA (≈15–20m per Optuna trial / GSM8K shard, ≈30–45m for full sweeps). Quick alive-check after start, then settle. Notify user on milestones/errors, not every poll.
+
+# Purpose docs
+
+Keep module docstrings (Python) and a one-line `# …` header on shell scripts/YAML that states what the file is for. Prefer removing noisy inline commentary over deleting purpose docs.

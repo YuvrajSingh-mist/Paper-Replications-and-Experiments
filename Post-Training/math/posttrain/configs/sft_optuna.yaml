@@ -1,0 +1,37 @@
+# Optuna LR sweep over full-model SFT (base hyperparams from sft.yaml).
+base_config: configs/sft.yaml
+
+tracking:
+  backend: trackio
+  project: smollm-gsm8k-sft-optuna
+  space_id: YuvrajSingh9886/smollm-gsm8k-trackio
+  also_wandb: false
+
+study:
+  name: sft-gsm8k-lr-bs4-bf16-sub2k
+  direction: minimize
+  storage: outputs/optuna/sft-gsm8k-lr.db
+  n_trials: 8
+  seed: 42
+  pruner:
+    type: median
+    n_startup_trials: 2
+    n_warmup_steps: 0
+    interval_steps: 1
+
+trial:
+  num_train_epochs: 1
+  max_steps: null
+  eval_steps: 100
+  max_train_samples: 2048
+  max_eval_samples: 256
+  output_root: outputs/optuna/sft-gsm8k-lr
+  keep_pruned_dirs: false
+  trackio_project: smollm-gsm8k-sft-optuna
+  logging_steps: 5
+
+search:
+  learning_rate:
+    low: 1.0e-5
+    high: 1.0e-3
+    log: true

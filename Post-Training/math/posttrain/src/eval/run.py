@@ -17,13 +17,11 @@ logger = logging.getLogger("posttrain.eval")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "eval.yaml"
-# Local lm-eval YAMLs (e.g. gsm8k with <answer> tags) override stock tasks.
 CUSTOM_TASKS_DIR = EVAL_DIR / "tasks"
 SUITE_FILES = {
     "instruct": EVAL_DIR / "suites" / "instruct_tasks.txt",
 }
 MATH_TASKS = "gsm8k"
-# Same shape as src/grpo/data.py SYSTEM_PROMPT, with <reasoning> tags for this eval.
 GSM8K_SYSTEM_PROMPT = (
     "You are an assistant expert at solving math problems. "
     "Preceding user/assistant turns (if any) are few-shot examples — match their "
@@ -98,7 +96,6 @@ def _read_task_file(path: Path) -> str:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        # Allow leftover LightEval-style ``name|shots`` lines; ignore shots.
         tasks.append(line.split("|", 1)[0])
     return ",".join(tasks)
 
@@ -233,12 +230,9 @@ def format_readable_samples(task_name: str, samples: list[dict]) -> list[dict]:
         if not entry["response"]:
             entry["response"] = _first_response(sample)
 
-        # gsm8k emits one row per filter (strict-match / flexible-extract).
         extracted = sample.get("filtered_resps")
         while isinstance(extracted, (list, tuple)) and extracted:
             extracted = extracted[0]
-        # Only keep extracted answers when they differ from the full response
-        # (e.g. gsm8k number extract); skip ifeval-style full-string filters.
         if (
             isinstance(extracted, str)
             and extracted
@@ -268,7 +262,6 @@ def write_readable_samples(out_path: Path, task_name: str, samples: list[dict]) 
     Returns:
         Path of the written JSON file.
     """
-    # EvaluationTracker nests under sanitized model name.
     model_dirs = [p for p in out_path.iterdir() if p.is_dir()] if out_path.is_dir() else []
     dest_dir = model_dirs[0] if len(model_dirs) == 1 else out_path
     dest = dest_dir / f"answers_{task_name}.json"
@@ -331,7 +324,6 @@ def main() -> None:
     model_name = resolve_model_name(model_path)
     model_args = f"pretrained={model_name},dtype={dtype},trust_remote_code=True"
 
-    # Don't pass num_fewshot=None into lm-eval — that can overwrite task defaults oddly.
     fewshot_kw: dict = {}
     if num_fewshot is not None:
         fewshot_kw["num_fewshot"] = int(num_fewshot)
@@ -343,7 +335,6 @@ def main() -> None:
     if fewshot_seed is not None:
         fewshot_kw["fewshot_random_seed"] = int(fewshot_seed)
 
-    # Ensure ifeval extras are importable before lm_eval loads task YAML.
     try:
         import immutabledict  # noqa: F401
         import nltk
@@ -370,13 +361,11 @@ def main() -> None:
     logger.info("lm-eval custom tasks from %s", CUSTOM_TASKS_DIR)
 
     task_list = [t.strip() for t in tasks.split(",") if t.strip()]
-    # Match GRPO chat layout (system + user question) without polluting MC/ifeval shards.
     system_instruction = GSM8K_SYSTEM_PROMPT if task_list == ["gsm8k"] else None
     if system_instruction:
-        logger.info("gsm8k system_instruction (GRPO-style, <reasoning>/<answer> tags)")
+        logger.info("gsm8k system_instruction (<reasoning>/<answer> tags)")
 
-    # SmolLM Instruct ships generation_config.max_new_tokens=512; that overrides
-    # lm-eval's max_length=ctx+max_gen_toks. Clear it so --max-gen-toks wins.
+    # SmolLM Instruct ships generation_config.max_new_tokens=512 which overrides lm-eval.
     from lm_eval.models.huggingface import HFLM
 
     _hflm_init = HFLM.__init__
@@ -415,8 +404,6 @@ def main() -> None:
     if results is None:
         raise SystemExit("lm-eval returned no results")
 
-    # lm-eval 0.4.x: simple_evaluate returns results but does not write files;
-    # mirror the CLI and persist via EvaluationTracker.
     samples = results.pop("samples", None) if log_samples else None
     if not log_samples:
         results.pop("samples", None)
@@ -436,7 +423,6 @@ def main() -> None:
     else:
         logger.info("Wrote aggregated results under %s", out_path)
 
-    # Print compact table-friendly summary.
     table = results.get("results") or {}
     for task_name, metrics in sorted(table.items()):
         flat = {
@@ -446,7 +432,6 @@ def main() -> None:
         }
         logger.info("%s %s", task_name, flat)
 
-    # Optional: push this run folder to a HF dataset (configs/eval.yaml hf_eval_dataset).
     import os
 
     from eval.artifacts import push_single_run

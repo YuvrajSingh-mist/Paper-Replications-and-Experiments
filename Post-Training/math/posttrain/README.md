@@ -1,68 +1,93 @@
-# Post-training template (Mac Minis)
+# Post-training (Mac Mini / Apple Silicon)
 
-One codebase, **one branch per experiment**. Configs + model id change on the branch; package names stay generic (`sft` / `grpo` / `eval`).
+TRL SFT → optional Optuna LR sweep → GRPO → lm-eval, one git branch per experiment. Model ids and hyperparams live in `configs/`; package names stay generic.
 
-| Current branch (example) | Model / focus |
+Current branch example: `smollm-gsm8k` → `HuggingFaceTB/SmolLM2-360M-Instruct` on GSM8K.
+
+## Requirements
+
+- Apple Silicon macOS (MPS). Other hosts may work but are untested.
+- `curl`. Trainer setup installs [uv](https://docs.astral.sh/uv/) if missing.
+- Hugging Face login for gated models / artifact upload: `hf auth login`
+- Optional: Trackio Space id in `configs/sft.yaml`; WandB for GRPO
+
+All Python deps install into this repo’s `.venv` via `uv sync`. Nothing goes into system Python.
+
+## Quick start
+
+```bash
+cd Post-Training/math/posttrain
+./run.sh setup                 # creates .venv (uv); never uses system pip
+./run.sh data                  # prefetch GSM8K, write outputs/data/gsm8k/manifest.json
+./run.sh sft --max-steps 2     # smoke SFT
+./run.sh eval --limit 8        # smoke lm-eval
+```
+
+GRPO rollout Macs (vllm-metal only):
+
+```bash
+./run.sh setup --worker
+# edit configs/grpo.yaml workers[] (url / host / user) for your LAN
+./run.sh serve-worker
+```
+
+Long jobs should run under tmux so they survive laptop sleep / Cursor exit:
+
+```bash
+tmux new-session -d -s sft './run.sh sft'
+tmux new-session -d -s ksweep './run.sh eval-ksweep'
+```
+
+## `./run.sh` commands
+
+| Command | What it runs |
 | --- | --- |
-| `smollm-gsm8k` | `HuggingFaceTB/SmolLM-360M-Instruct` + GSM8K SFT/GRPO |
+| `setup [--train\|--worker\|--all]` | `setup.sh` → project `.venv` and/or vllm-metal |
+| `data` | `scripts/prepare_data.sh` |
+| `sft` | `scripts/train_sft.sh` |
+| `sweep` | `scripts/sweep_sft_lr.sh` (Optuna) |
+| `grpo` | `scripts/train_grpo.sh` |
+| `eval [model] …` | `scripts/evals.sh` |
+| `eval-split [model] …` | instruct suite, one process per task |
+| `eval-ksweep` | GSM8K k=1..5 × few-shot seeds |
+| `serve-worker` | vllm-metal LoRA server |
+| `pipeline [--skip-sft\|--skip-grpo\|--skip-eval]` | data → sft → grpo → eval-split |
 
-| Stage | Tooling | Entry |
-| --- | --- | --- |
-| **SFT** | TRL `SFTTrainer` + PEFT LoRA | `scripts/train_sft.sh` |
-| **GRPO** | TRL `GRPOTrainer` + vllm-metal rollouts | `scripts/train_grpo.sh` |
-| **Eval** | EleutherAI lm-eval | `scripts/evals.sh` · `scripts/eval_instruct_split.sh` |
+Pass-through flags go to the child script (`./run.sh sft --max-steps 2`, `./run.sh eval --limit 8`).
+
+## Layout
 
 ```
-configs/          sft.yaml | grpo.yaml | eval.yaml   ← model lives here
-src/sft/          TRL SFT
-src/grpo/         GRPO + rollouts / sync / rewards
-src/eval/         lm-eval wrapper (CLI: `uv run eval`)
-src/eval/suites/  task lists
-scripts/          evals / eval_instruct_split / train_sft / train_grpo / serve_worker
-setup.sh          env bootstrap (stays at repo root)
+run.sh / setup.sh
+configs/           sft.yaml | sft_optuna.yaml | grpo.yaml | eval.yaml
+src/data/          shared GSM8K builders + prepare
+src/common/        train.log / metrics.jsonl helpers
+src/sweep/         Optuna LR sweep entry
+src/sft/           SFT trainer
+src/grpo/          GRPO trainer + rewards
+src/grpo/workers/  remote rollouts + LoRA sync
+src/eval/          lm-eval wrapper
+scripts/           child shells called by run.sh
+outputs/           gitignored runs (data/, sft-*, lm_eval/, optuna/, …)
 ```
 
 ## New experiment branch
 
 ```bash
-git checkout main   # or master / template tip
-git checkout -b <model>-<task>    # e.g. qwen25-gsm8k
-# edit configs/*.yaml model_name / model:
-./setup.sh
+git checkout -b <model>-<task>
+# edit model_name / model: in configs/*.yaml
+./run.sh setup
+./run.sh data
 ```
 
-Result folders stay model-named: `outputs/lm_eval/<model-basename>/…`.
-Per-sample answers (`--log-samples`) are saved only for **ifeval + gsm8k**.
+## Tracking and artifacts
 
-## Setup
+- SFT / Optuna: Trackio (`report_to=trackio`). Each run also writes `train.log`, `metrics.jsonl`, `run_snapshot.json` under its output dir.
+- View: `uv run trackio show --project smollm-gsm8k-sft`
+- Eval dumps: `outputs/lm_eval/`. Optional HF dataset upload via `hf_eval_dataset` in `configs/eval.yaml`, or `uv run eval-push --root outputs/lm_eval`.
 
-```bash
-cd Post-Training/math/posttrain
-./setup.sh
-./setup.sh --worker   # GRPO rollout machines only
-```
+## Notes
 
-## Eval
-
-```bash
-# full instruct suite, split shards (recommended on MPS)
-./scripts/eval_instruct_split.sh HuggingFaceTB/SmolLM-360M-Instruct
-
-./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct
-SUITE=math ./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct
-./scripts/evals.sh HuggingFaceTB/SmolLM-360M-Instruct --limit 8
-```
-
-Eval dumps land under `outputs/lm_eval/` (gitignored). When `hf_eval_dataset` is set in
-`configs/eval.yaml`, each finished run is uploaded to that Hugging Face **dataset**
-(`runs/<run_name>/…`). Bulk sync:
-
-```bash
-hf auth login   # once
-uv run eval-push --root outputs/lm_eval
-# → https://huggingface.co/datasets/YuvrajSingh9886/smollm-gsm8k-lm-eval
-```
-
-## Worklog
-
-See [`WORKLOG.md`](./WORKLOG.md).
+- Device placement for SFT is Trainer/Accelerate on a single MPS device (no `device_map`).
+- `configs/grpo.yaml` `workers[]` are LAN-specific; change them on a new machine.
+- Research log: [`WORKLOG.md`](./WORKLOG.md).

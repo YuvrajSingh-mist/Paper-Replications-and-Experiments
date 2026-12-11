@@ -42,7 +42,6 @@ def _completion_token_ids(choice: dict[str, Any], tokenizer: Any, text: str) -> 
     if tokens:
         ids: list[int] = []
         for tok in tokens:
-            # vLLM may prefix token-id strings as "token_id:1234"
             if isinstance(tok, str) and tok.startswith("token_id:"):
                 ids.append(int(tok.split(":", 1)[1]))
                 continue
