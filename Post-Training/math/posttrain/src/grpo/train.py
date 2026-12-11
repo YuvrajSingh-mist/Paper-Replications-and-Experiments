@@ -46,7 +46,7 @@ def ensure_logins(wandb_cfg: dict) -> None:
     """HF + WandB auth. Forces wandb.ai unless config overrides base_url."""
     base_url = str(wandb_cfg.get("base_url") or "https://api.wandb.ai")
     os.environ.setdefault("WANDB_BASE_URL", base_url)
-    os.environ.setdefault("WANDB_PROJECT", str(wandb_cfg.get("project") or "smollm-gsm8k-grpo"))
+    os.environ.setdefault("WANDB_PROJECT", str(wandb_cfg.get("project") or "mathy-grpo"))
     if wandb_cfg.get("entity"):
         os.environ.setdefault("WANDB_ENTITY", str(wandb_cfg["entity"]))
 

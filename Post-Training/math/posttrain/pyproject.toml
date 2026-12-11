@@ -28,7 +28,7 @@ dependencies = [
 [project.scripts]
 # Generic entrypoints — experiment = git branch + configs/*.yaml model fields
 sft = "sft.train:main"
-sft-optuna = "sweep.optuna_lr:main"
+sweep = "sweep.optuna_sweep:main"
 grpo = "grpo.train:main"
 eval = "eval.run:main"
 eval-push = "eval.artifacts:main"

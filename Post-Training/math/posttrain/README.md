@@ -1,8 +1,14 @@
-# Post-training (Mac Mini / Apple Silicon)
+# Mathy — post-training (Mac Mini / Apple Silicon)
 
-TRL SFT → optional Optuna LR sweep → GRPO → lm-eval, one git branch per experiment. Model ids and hyperparams live in `configs/`; package names stay generic.
+**Mathy** = SmolLM2-360M-Instruct post-trained on GSM8K with `<reasoning>` / `<answer>` tags.
 
-Current branch example: `smollm-gsm8k` → `HuggingFaceTB/SmolLM2-360M-Instruct` on GSM8K.
+TRL SFT → Optuna LR sweep → GRPO → lm-eval. Git branch `smollm-gsm8k`; Hub names are Mathy.
+
+| Kind | Hub id |
+| --- | --- |
+| Artifacts dataset | [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, …) |
+| SFT checkpoint | `YuvrajSingh9886/mathy-sft` (after train) |
+| GRPO checkpoint | `YuvrajSingh9886/mathy-grpo` (after train) |
 
 ## Requirements
 
@@ -45,7 +51,7 @@ tmux new-session -d -s ksweep './run.sh eval-ksweep'
 | `setup [--train\|--worker\|--all]` | `setup.sh` → project `.venv` and/or vllm-metal |
 | `data` | `scripts/prepare_data.sh` |
 | `sft` | `scripts/train_sft.sh` |
-| `sweep` | `scripts/sweep_sft_lr.sh` (Optuna) |
+| `sweep` | `scripts/sweep.sh` (Optuna; `CONFIG=` selects stage YAML) |
 | `grpo` | `scripts/train_grpo.sh` |
 | `eval [model] …` | `scripts/evals.sh` |
 | `eval-split [model] …` | instruct suite, one process per task |
@@ -62,7 +68,7 @@ run.sh / setup.sh
 configs/           sft.yaml | sft_optuna.yaml | grpo.yaml | eval.yaml
 src/data/          shared GSM8K builders + prepare
 src/common/        train.log / metrics.jsonl helpers
-src/sweep/         Optuna LR sweep entry
+src/sweep/         Optuna HPO (stage + search space from YAML)
 src/sft/           SFT trainer
 src/grpo/          GRPO trainer + rewards
 src/grpo/workers/  remote rollouts + LoRA sync
@@ -82,12 +88,14 @@ git checkout -b <model>-<task>
 
 ## Tracking and artifacts
 
-- SFT / Optuna: Trackio (`report_to=trackio`). Each run also writes `train.log`, `metrics.jsonl`, `run_snapshot.json` under its output dir.
-- View: `uv run trackio show --project smollm-gsm8k-sft`
-- Eval dumps: `outputs/lm_eval/`. Optional HF dataset upload via `hf_eval_dataset` in `configs/eval.yaml`, or `uv run eval-push --root outputs/lm_eval`.
+- SFT / Optuna: Trackio projects `mathy-sft` / `mathy-sft-optuna`. Each run also writes `train.log`, `metrics.jsonl`, `run_snapshot.json` under its output dir.
+- View: `uv run trackio show --project mathy-sft`
+- All Hub dumps → [`Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy): `lm_eval/`, `optuna/`. Push evals with `uv run eval-push --root outputs/lm_eval`.
+- Full-data SFT: Optuna best LR in `configs/sft.yaml` (packing on, bs=2, 4 epochs + early stop, full GSM8K test each epoch) → push as **`mathy-sft`**.
 
 ## Notes
 
 - Device placement for SFT is Trainer/Accelerate on a single MPS device (no `device_map`).
+- Packing is **on** for full SFT; MPS bf16 **bs=2** is the durable lock with packing (bs=4 OOM’d mid-run on 16GB).
 - `configs/grpo.yaml` `workers[]` are LAN-specific; change them on a new machine.
 - Research log: [`WORKLOG.md`](./WORKLOG.md).

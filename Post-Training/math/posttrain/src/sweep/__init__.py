@@ -1,1 +1,1 @@
-"""Hyperparameter sweeps (Optuna). Stage-agnostic entry; trials call SFT/GRPO trainers."""
+"""Hyperparameter sweeps (Optuna). Stage + search space come from the sweep YAML."""

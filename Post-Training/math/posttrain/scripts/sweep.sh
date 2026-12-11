@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Optuna LR sweep for full-model SFT (configs/sft_optuna.yaml).
+# Launch an Optuna sweep YAML (SFT/GRPO/… — stage + search space live in the config).
+#   CONFIG=configs/sft_optuna.yaml bash scripts/sweep.sh
+#   CONFIG=configs/grpo_optuna.yaml bash scripts/sweep.sh   # when wired
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -18,4 +20,4 @@ set -a
 source <(uv run python scripts/lib/tracking_env.py "${CONFIG_PATH}" --mode optuna ${CHECK_FLAG})
 set +a
 
-exec uv run sft-optuna --config "${CONFIG_PATH}" "$@"
+exec uv run sweep --config "${CONFIG_PATH}" "$@"

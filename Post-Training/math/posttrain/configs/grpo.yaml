@@ -3,11 +3,14 @@ model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/grpo-gsm8k-full
 seed: 42
 
+# Hub model id after train: YuvrajSingh9886/mathy-grpo
+hub_model_id: YuvrajSingh9886/mathy-grpo
+
 use_peft: false
 use_remote_rollouts: false
 
 wandb:
-  project: smollm-gsm8k-grpo
+  project: mathy-grpo
   entity: null
   run_name: grpo-full-answer-format
   base_url: https://api.wandb.ai

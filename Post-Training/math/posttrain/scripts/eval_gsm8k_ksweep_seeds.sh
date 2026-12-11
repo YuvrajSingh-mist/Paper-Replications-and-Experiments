@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GSM8K k=1..5 × few-shot seeds; hands off to after_ksweep.sh when done.
+# GSM8K k=1..5 × few-shot seeds (writes under OUT_ROOT).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -41,7 +41,5 @@ ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }
       echo "======== ${shard} EXIT:$? ========"
     done
   done
-  echo "[$(ts)] all shards done; aggregating + HF upload + Optuna handoff"
-  OUT_ROOT="${OUT_ROOT}" bash scripts/after_ksweep.sh
-  echo "[$(ts)] finished"
+  echo "[$(ts)] all shards done"
 } 2>&1 | tee -a "${LOG}"

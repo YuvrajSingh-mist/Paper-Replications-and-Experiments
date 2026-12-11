@@ -19,7 +19,7 @@ def _load(path: Path) -> dict:
 def resolve_tracking(config_path: Path, *, mode: str) -> dict[str, str]:
     cfg = _load(config_path)
     out: dict[str, str] = {
-        "TRACKIO_PROJECT": "smollm-gsm8k-sft",
+        "TRACKIO_PROJECT": "mathy-sft",
         "PYTORCH_ENABLE_MPS_FALLBACK": "1",
         "PYTORCH_MPS_HIGH_WATERMARK_RATIO": "0.0",
     }
@@ -27,17 +27,17 @@ def resolve_tracking(config_path: Path, *, mode: str) -> dict[str, str]:
     if mode == "optuna":
         trial = cfg.get("trial") or {}
         track = cfg.get("tracking") or trial.get("tracking") or {}
+        stage = str(cfg.get("stage") or "sft")
+        default_proj = f"mathy-{stage}-optuna"
         out["TRACKIO_PROJECT"] = str(
-            trial.get("trackio_project")
-            or track.get("project")
-            or "smollm-gsm8k-sft-optuna"
+            trial.get("trackio_project") or track.get("project") or default_proj
         )
         space = trial.get("trackio_space_id") or track.get("space_id")
         if space:
             out["TRACKIO_SPACE_ID"] = str(space)
         if trial.get("report_to_wandb"):
             out["WANDB_BASE_URL"] = "https://api.wandb.ai"
-            out["WANDB_PROJECT"] = str(trial.get("wandb_project") or "smollm-gsm8k-sft-optuna")
+            out["WANDB_PROJECT"] = str(trial.get("wandb_project") or out["TRACKIO_PROJECT"])
         return out
 
     track = cfg.get("tracking") or {}

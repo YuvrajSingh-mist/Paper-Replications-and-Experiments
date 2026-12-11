@@ -1,10 +1,12 @@
-# Optuna LR sweep over full-model SFT (base hyperparams from sft.yaml).
+# Optuna sweep over SFT (base hyperparams from sft.yaml).
+# stage selects the trainer; search: is any Optuna space (float/int/categorical).
+stage: sft
 base_config: configs/sft.yaml
 
 tracking:
   backend: trackio
-  project: smollm-gsm8k-sft-optuna
-  space_id: YuvrajSingh9886/smollm-gsm8k-trackio
+  project: mathy-sft-optuna
+  space_id: YuvrajSingh9886/mathy-trackio
   also_wandb: false
 
 study:
@@ -27,11 +29,12 @@ trial:
   max_eval_samples: 256
   output_root: outputs/optuna/sft-gsm8k-lr
   keep_pruned_dirs: false
-  trackio_project: smollm-gsm8k-sft-optuna
+  trackio_project: mathy-sft-optuna
   logging_steps: 5
 
 search:
   learning_rate:
+    type: float
     low: 1.0e-5
     high: 1.0e-3
     log: true

@@ -13,5 +13,6 @@ dtype: null
 apply_chat_template: true
 log_samples: false
 
-hf_eval_dataset: YuvrajSingh9886/smollm-gsm8k-lm-eval
+# Umbrella artifacts dataset (lm_eval/ + optuna/ + …). Models: mathy-sft / mathy-grpo.
+hf_eval_dataset: YuvrajSingh9886/Mathy
 hf_eval_dataset_private: false

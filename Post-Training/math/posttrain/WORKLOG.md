@@ -1,13 +1,15 @@
-# Worklog: Math post-training on Mac Minis (GSM8K)
+# Worklog: Mathy (GSM8K post-training on Mac Minis)
 
 > Living notes for a [style of write-up like Anshuman’s GSM8K worklog](https://heyyanshuman.com/posts/posttraining_gsm8k_worklog/).  
 > Keep this file updated as we go; later we can turn sections into tables/figures for a public post.
 
-**Baseline model (current):** `HuggingFaceTB/SmolLM2-360M-Instruct` (set in configs / CLI — code is model-agnostic).  
-**Task:** GSM8K grade-school math with explicit reasoning tags.  
-**Hardware:** Apple Silicon Mac Minis — trainer on MPS (TRL + PEFT); GRPO rollouts on sibling Minis via **vllm-metal** HTTP + LoRA sync.  
-**Code root:** `Post-Training/math/posttrain/`  
-**Tracking:** Trackio projects `smollm-gsm8k-sft` / `smollm-gsm8k-sft-optuna` · Space [`YuvrajSingh9886/smollm-gsm8k-trackio`](https://huggingface.co/spaces/YuvrajSingh9886/smollm-gsm8k-trackio) · `uv run trackio show --project …`
+**Project name:** **Mathy** — cute Hub brand for this SmolLM2 → GSM8K line.  
+**Baseline:** `HuggingFaceTB/SmolLM2-360M-Instruct` → checkpoints **`mathy-sft`** / **`mathy-grpo`**.  
+**Artifacts dataset (one):** [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, …).  
+**Task:** GSM8K with `<reasoning>` / `<answer>` tags.  
+**Hardware:** Apple Silicon Mac Minis — trainer on MPS; GRPO rollouts via **vllm-metal**.  
+**Code root:** `Post-Training/math/posttrain/` · branch `smollm-gsm8k`  
+**Tracking:** Trackio `mathy-sft` / `mathy-sft-optuna` · Space `YuvrajSingh9886/mathy-trackio`
 
 ---
 
@@ -21,17 +23,19 @@ Locked choices for the current SmolLM2 re-baseline + Optuna Round-1. Each row = 
 | Eval tags | `<reasoning>` / `<answer>` | Match SFT/GRPO reward contract; stock `####` overstates format | `src/eval/tasks/gsm8k.yaml` | prior v1 WORKLOG tables |
 | Eval decode | greedy, `batch=32`, `max_gen=1024` | Less length-truncation than 512 on 8k ctx | `configs/eval.yaml` | HF gen_config; length tables below |
 | Eval design | k=1…5 × seeds `{7,42,1234}` on **test** (n=1319) | Few-shot variance; not a single lucky seed | `scripts/eval_gsm8k_ksweep_seeds.sh` | lm-eval fewshot_random_seed |
-| Artifacts | wipe local + delete HF dataset, re-upload after sweep | Clean SmolLM2-only dumps | `after_ksweep.sh` → `uv run eval-push` | `src/eval/artifacts.py` |
+| Artifacts | wipe local + delete HF dataset, re-upload after sweep | Clean SmolLM2-only dumps | `uv run eval-push` (one-shot handoff scripts removed) | `src/eval/artifacts.py` |
 | SFT mode | **full-param** FT (`lora.enabled: false`) | Small 360M fits Mac; want full capacity for format+math | `configs/sft.yaml` | — |
 | Precision | **bf16** AMP on MPS | Works on M4; confirmed with multi-step train | `bf16: true` + `pad_to_multiple_of: 64` | [HF Apple Silicon](https://huggingface.co/docs/transformers/en/apple_silicon); [PyTorch #139390](https://github.com/pytorch/pytorch/pull/139390); endurance probe OK |
-| Batch | **`bs=4` locked** (bf16) | Probe: bs=4 ×30 steps OK (~2.9s/it); bs=6 ×10 OK then **OOM** at longer run; bs=8/16 swap-thrash | `per_device_train_batch_size: 4` | local MPS probe 2026-12-11 |
+| Batch | **`bs=2` locked** (bf16 + packing) | Packing fills `max_length=512` (~2–3× mem vs unpacked). Short probe bs=4 OK; full run **OOM ~step 25**. bs=2 durable | `per_device_train_batch_size: 2` | crash `_crash_step25/` 2026-12-12 |
+| Full SFT | LR 1.575e-4 · packing **on** · 4 epochs · early-stop patience 2 on `eval_loss` · **full** train+test | Optuna best → full data; packing for short GSM8K chats; eval each epoch on all 1319 test | `configs/sft.yaml` → Hub **`mathy-sft`** | Optuna in [`Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy)/`optuna/` |
+| Hub naming | **Mathy** umbrella | One artifacts dataset; stage models `mathy-sft` / `mathy-grpo` | `configs/*`, `src/eval/artifacts.py` | locked 2026-12-12 |
 | Optuna metric | minimize `eval_loss` | Cheap proxy before GSM8K re-eval | `configs/sft_optuna.yaml` | — |
 | Optuna fidelity | **fixed** first-2048 train + first-256 test; 1 epoch (~512 steps @ bs4) | Not full GSM8K every trial; same slice all trials | `max_train_samples=2048` (HF order, no shuffle) | [Google Tuning Playbook — steps](https://developers.google.com/machine-learning/guides/deep-learning-tuning-playbook/number-of-steps); [HPO Cookbook multi-fidelity](https://oa.tib.eu/renate/server/api/core/bitstreams/835350c5-33d7-483e-913b-033882269db0/content) |
 | Optuna prune | `MedianPruner` on `eval_loss` each eval | Kill bad LRs early | `OptunaPruningCallback`; `n_startup_trials=2` | [Optuna pruning tutorial](https://optuna.readthedocs.io/en/stable/tutorial/10_key_features/003_efficient_optimization_algorithms.html) |
 | Optuna budget | **`n_trials=8` + `TPESampler`** (for now) | Cheap Round-1 scout on 1D LR + M4 wall-clock — **not** Optuna’s recommended TPE budget | `configs/sft_optuna.yaml` `study.n_trials` / sampler | See [Optuna trial budget](#optuna-trial-budget-8--tpe-for-now) |
 | LR search | log-uniform **`1e-5` → `1e-3`** | See [Learning rate](#learning-rate-full-ft-vs-lora) | `configs/sft_optuna.yaml` `search.learning_rate` | TRL PEFT table; [alignment-handbook SmolLM2-360M](https://github.com/huggingface/alignment-handbook/blob/main/recipes/smollm2/sft/config_smol.yaml) `lr=1e-3` |
 | Subset | **not** a searched HP | One fixed fidelity for fair LR ranking; winner → full-data retrain | `subset_policy=first_n_hf_order_fixed` | Google playbook Round-1/2 |
-| Pipeline | ksweep → tables → HF → Optuna | Unattended handoff | `scripts/after_ksweep.sh` | — |
+| Pipeline | ksweep → tables → HF → Optuna | Round-1 done; launch sweeps with `scripts/sweep.sh` | `CONFIG=configs/sft_optuna.yaml` | — |
 | Tracking | **Trackio** (`report_to=trackio`) | TRL-recommended; local + HF Space; free | `tracking:` in `sft.yaml`; Space `YuvrajSingh9886/smollm-gsm8k-trackio` | [Trackio](https://huggingface.co/docs/trackio/en/index); [TRL Trackio](https://huggingface.co/docs/trl/trackio_integration) |
 | Local research logs | `train.log` + `metrics.jsonl` + `run_snapshot.json` | Blog/repro audit trail beyond the dashboard | every run/trial under `outputs/…` | — |
 | Accelerate | Trainer-managed (already a dep) | Single MPS Mac — no multi-GPU; don’t pass `device_map` | removed manual `device_map="mps"` | [Accelerate MPS](https://huggingface.co/docs/accelerate/usage_guides/mps); [HF Apple Silicon](https://huggingface.co/docs/transformers/en/apple_silicon) |
@@ -61,9 +65,33 @@ We are on **full-param** FT of an already-**Instruct** checkpoint (not base→SF
 | What `8` is good for | Coarse Round-1 scout / log-scale coverage before full-data retrain |
 | What `8` is **not** | Settled proof of the global LR optimum |
 
-Round-1 result (study `sft-gsm8k-lr-bs4-bf16-sub2k`): **best trial 3**, `lr≈1.58e-4`, `eval_loss≈0.476` (4 complete + 4 pruned). Treat as a **starting LR**, not final.
+Round-1 study `sft-gsm8k-lr-bs4-bf16-sub2k` (fixed first-2048 train / first-256 test, 1 epoch, bf16 bs=4):
 
-**Future:** bump to ~**15–25** trials on the same 1D space (resume SQLite study), and/or try a **log grid** / **GPSampler** for a tighter Round-1; only then lock LR for full GSM8K SFT.
+| Trial | State | LR | eval_loss |
+| ---: | --- | ---: | ---: |
+| 0 | COMPLETE | 5.61e-5 | 0.479 |
+| 1 | COMPLETE | 7.97e-4 | 0.580 |
+| 2 | COMPLETE | 2.91e-4 | 0.494 |
+| **3** | **COMPLETE** | **1.58e-4** | **0.476** ← best |
+| 4 | PRUNED | 2.05e-5 | 0.505 |
+| 5 | PRUNED | 2.05e-5 | 0.505 |
+| 6 | PRUNED | 1.31e-5 | 0.527 |
+| 7 | PRUNED | 5.40e-4 | 0.723 |
+
+Local: `outputs/optuna/sft-gsm8k-lr/{best.json,trial-*,*.db}`. Hub: [`Mathy/optuna/`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/optuna). Treat best LR as a **Round-1 starting point**, not final.
+
+**Future:** bump to ~**15–25** trials on the same 1D space (resume SQLite study), and/or try a **log grid** / **GPSampler** for a tighter Round-1.
+
+### Full-data SFT (post Optuna)
+
+| Field | Choice |
+| --- | --- |
+| LR | **1.575e-4** (Optuna best) |
+| Data | full GSM8K train + **full test** as eval (`max_*_samples: null`) |
+| Epochs | **4** + `EarlyStopping` on `eval_loss` (patience 2) |
+| Eval | `eval_strategy: epoch` (full test each epoch) |
+| Packing | **true** — GSM8K chats are short; packing fills `max_length=512` for better MPS utilization (was false only for simpler Optuna subset debugging) |
+| Batch | **bs=2** bf16 packing (bs=4 packing OOM ~step 25 on 16GB; short probe had lied) |
 
 ### Pipeline (eval → HPO)
 
@@ -79,8 +107,8 @@ flowchart LR
 ### Trackio charts to watch (Optuna)
 
 ```bash
-uv run trackio show --project smollm-gsm8k-sft-optuna
-# hosted: https://huggingface.co/spaces/YuvrajSingh9886/smollm-gsm8k-trackio
+uv run trackio show --project mathy-sft-optuna
+# hosted: https://huggingface.co/spaces/YuvrajSingh9886/mathy-trackio
 ```
 
 | Chart / artifact | What it tells us |
@@ -99,7 +127,7 @@ uv run trackio show --project smollm-gsm8k-sft-optuna
 | Model | SmolLM2-360M-Instruct |
 | Current | **Restarted** after bf16 bsz probe (paused MPS). Fresh k=1…5 × 3 seeds. |
 | Output | `outputs/lm_eval/SmolLM2-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/` |
-| On finish | `after_ksweep.sh` → SUMMARY/WORKLOG + HF + `tmux sft-optuna` (bs=4 bf16) |
+| On finish | Done — SUMMARY/HF uploaded; Optuna Round-1 complete (`best.json`) |
 
 ---
 
@@ -224,7 +252,7 @@ MC/ifeval above are still under `…-gold/`. GSM8K for the suite was refreshed w
 | Few-shot seeds | 7, 42, 1234 (mean±std over seeds) |
 | Decode | greedy · batch=32 · max_gen=1024 |
 | Output | `outputs/lm_eval/SmolLM2-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/` |
-| HF artifacts | https://huggingface.co/datasets/YuvrajSingh9886/smollm-gsm8k-lm-eval |
+| HF artifacts | https://huggingface.co/datasets/YuvrajSingh9886/Mathy (under `lm_eval/`) |
 | Status | Done |
 
 **Scores (n=1319; mean±std over 3 few-shot seeds)**
@@ -320,7 +348,7 @@ SUITE=math ./evals.sh Qwen/Qwen2.5-0.5B-Instruct   # gsm8k|5
 | Optuna litter | `save_strategy=no` + delete pruned trial dirs | locked |
 
 - [x] Smoke SFT bf16: 3 steps, loss≈0.88
-- [ ] Optuna Round-1 (after ksweep) → `tmux sft-optuna`
+- [x] Optuna Round-1 → best `lr≈1.58e-4` (`outputs/optuna/sft-gsm8k-lr/best.json`)
 - [ ] Full-data SFT with best LR
 - [ ] Smoke GRPO with workers
 
@@ -459,3 +487,4 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-11 | **bf16 bsz probe:** bs=4 endurance 30 OK (~2.9s/it); bs=6 short OK then OOM; bs≥8 swap-thrash. Locked **bs=4**. Restarted lm-eval ksweep → Optuna handoff. |
 | 2026-12-11 | Switched experiment tracking to **Trackio** (`report_to=trackio`, Space + local). Per-run `train.log` / `metrics.jsonl` / `run_snapshot.json`. Accelerate: Trainer-managed MPS (no `device_map`). |
 | 2026-12-11 | SmolLM2 k×seed eval **done** (best strict ≈ k=5); Optuna Round-1 **done** — best `lr≈1.58e-4`. Documented that **`n_trials=8` + TPE is a current Mac scout only** (Optuna recommends ~100–1000 for TPE); future: ~15–25 trials and/or GP / log-grid. macOS `notify.sh` for complete/error alerts. |
+| 2026-12-12 | Removed one-shot `after_ksweep` / aggregate / `monitor_optuna`. Generalized Optuna entry: `scripts/sweep.sh` + `sweep.optuna_sweep` (`stage` + arbitrary `search:`); SFT config remains `configs/sft_optuna.yaml`. |

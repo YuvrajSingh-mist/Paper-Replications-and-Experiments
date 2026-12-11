@@ -20,12 +20,12 @@ def resolve_wandb(config_path: Path, *, mode: str) -> dict[str, str]:
     cfg = _load(config_path)
     out: dict[str, str] = {
         "WANDB_BASE_URL": "https://api.wandb.ai",
-        "WANDB_PROJECT": "smollm-gsm8k-sft",
+        "WANDB_PROJECT": "mathy-sft",
     }
 
     if mode == "optuna":
         trial = cfg.get("trial") or {}
-        out["WANDB_PROJECT"] = str(trial.get("wandb_project") or "smollm-gsm8k-sft-optuna")
+        out["WANDB_PROJECT"] = str(trial.get("wandb_project") or "mathy-sft-optuna")
         base_path = Path(cfg.get("base_config") or "configs/sft.yaml")
         if not base_path.is_absolute():
             base_path = ROOT / base_path

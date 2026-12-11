@@ -33,18 +33,29 @@ DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "sft.yaml"
 
 
 class MpsCacheCallback(TrainerCallback):
-    """Periodic MPS cache clear — long runs otherwise fragment and die on loss.item()."""
+    """Periodic MPS cache clear — long runs otherwise fragment and die on loss.item().
 
-    def __init__(self, every_steps: int = 20) -> None:
+    ``empty_cache`` can surface *async* OOM from a prior step; never let that kill the run.
+    """
+
+    def __init__(self, every_steps: int = 10) -> None:
         self.every_steps = every_steps
 
     def on_step_end(self, args, state, control, **kwargs):  # noqa: ANN001
-        if (
+        if not (
             torch.backends.mps.is_available()
             and state.global_step
             and state.global_step % self.every_steps == 0
         ):
+            return control
+        try:
+            import gc
+
+            gc.collect()
+            torch.mps.synchronize()
             torch.mps.empty_cache()
+        except RuntimeError as e:
+            logger.warning("mps cache clear skipped at step=%s: %s", state.global_step, e)
         return control
 
 
@@ -224,7 +235,7 @@ def train_from_config(
             dataset_name=data_cfg.get("dataset_name", "openai/gsm8k"),
             subset=data_cfg.get("subset", "main"),
             split=data_cfg["eval_split"],
-            max_samples=data_cfg.get("max_eval_samples", 256),
+            max_samples=data_cfg.get("max_eval_samples"),
         )
     logger.info("train=%d eval=%s", len(train_ds), len(eval_ds) if eval_ds else None)
 
@@ -239,7 +250,7 @@ def train_from_config(
         os.environ.get("TRACKIO_PROJECT")
         or track.get("project")
         or wandb_cfg.get("project")
-        or "smollm-gsm8k-sft"
+        or "mathy-sft"
     )
     space_id = os.environ.get("TRACKIO_SPACE_ID") or track.get("space_id")
     if space_id is not None:
@@ -292,6 +303,14 @@ def train_from_config(
             wandb.init(**init_kwargs)
             logger.info("wandb run → %s", wandb.run.url if wandb.run else resolved_run_name)
 
+    has_eval = eval_ds is not None
+    eval_strategy = str(t.get("eval_strategy", "no" if not has_eval else "epoch"))
+    save_strategy = str(t.get("save_strategy", "epoch" if save_model and has_eval else ("steps" if save_model else "no")))
+    load_best = bool(t.get("load_best_model_at_end", False)) and save_model and has_eval
+    if load_best and eval_strategy != save_strategy:
+        # HF requires matching strategies when loading best at end
+        save_strategy = eval_strategy
+
     sft_kwargs: dict[str, Any] = dict(
         output_dir=str(out),
         run_name=resolved_run_name,
@@ -306,8 +325,8 @@ def train_from_config(
         logging_first_step=bool(t.get("logging_first_step", True)),
         log_level=str(t.get("log_level", "info")),
         save_steps=int(t.get("save_steps", 200)),
-        eval_strategy=str(t.get("eval_strategy", "no" if eval_ds is None else "steps")),
-        eval_steps=int(t.get("eval_steps", 200)) if eval_ds is not None else None,
+        eval_strategy=eval_strategy,
+        eval_steps=int(t.get("eval_steps", 200)) if has_eval and eval_strategy == "steps" else None,
         bf16=bool(t.get("bf16", False)),
         fp16=bool(t.get("fp16", False)),
         max_length=int(t.get("max_length", 1024)),
@@ -322,15 +341,18 @@ def train_from_config(
         report_to=report,
         project=project,
         max_steps=resolved_max_steps,
-        save_strategy="steps" if save_model else "no",
-        save_total_limit=1 if save_model else 0,
-        load_best_model_at_end=False,
+        save_strategy=save_strategy if save_model else "no",
+        save_total_limit=int(t.get("save_total_limit", 2 if load_best else 1)) if save_model else 0,
+        load_best_model_at_end=load_best,
         disable_tqdm=False,
     )
+    if load_best:
+        sft_kwargs["metric_for_best_model"] = str(t.get("metric_for_best_model", "eval_loss"))
+        sft_kwargs["greater_is_better"] = bool(t.get("greater_is_better", False))
     if space_id:
         sft_kwargs["trackio_space_id"] = space_id
 
-    sft_args = SFTConfig(**sft_kwargs)
+    sft_args = SFTConfig(**{k: v for k, v in sft_kwargs.items() if v is not None})
 
     trainer_kwargs: dict = {
         "model": model,
@@ -348,6 +370,16 @@ def train_from_config(
         trainer.add_callback(MpsCacheCallback(every_steps=5))
     if optuna_trial is not None:
         trainer.add_callback(OptunaPruningCallback(optuna_trial, metric="eval_loss"))
+    patience = t.get("early_stopping_patience")
+    if patience is not None and has_eval:
+        from transformers import EarlyStoppingCallback
+
+        trainer.add_callback(
+            EarlyStoppingCallback(
+                early_stopping_patience=int(patience),
+                early_stopping_threshold=float(t.get("early_stopping_threshold", 0.0)),
+            )
+        )
     for cb in extra_callbacks or []:
         trainer.add_callback(cb)
 

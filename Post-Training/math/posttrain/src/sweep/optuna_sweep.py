@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Optuna LR sweep. Driven by configs/sft_optuna.yaml (SFT today; same layout for GRPO later)."""
+"""Optuna HPO runner. Stage + search space come from the sweep YAML (SFT/GRPO/…)."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -15,10 +16,8 @@ import yaml
 from optuna.pruners import MedianPruner
 from optuna.samplers import TPESampler
 
-from sft.train import load_config, train_from_config
-
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-logger = logging.getLogger("sweep.optuna_lr")
+logger = logging.getLogger("sweep.optuna")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SWEEP = PROJECT_ROOT / "configs" / "sft_optuna.yaml"
@@ -29,12 +28,27 @@ def _resolve(p: str | Path) -> Path:
     return path if path.is_absolute() else PROJECT_ROOT / path
 
 
-def _suggest_lr(trial: optuna.Trial, space: dict[str, Any]) -> float:
-    low = float(space["low"])
-    high = float(space["high"])
-    if bool(space.get("log", True)):
-        return trial.suggest_float("learning_rate", low, high, log=True)
-    return trial.suggest_float("learning_rate", low, high)
+def _suggest_params(trial: optuna.Trial, search: dict[str, Any]) -> dict[str, Any]:
+    """Build a param dict from an arbitrary ``search:`` block."""
+    params: dict[str, Any] = {}
+    for name, space in (search or {}).items():
+        if not isinstance(space, dict):
+            raise ValueError(f"search.{name} must be a mapping, got {type(space)}")
+        kind = str(space.get("type") or "float").lower()
+        if kind == "float":
+            low, high = float(space["low"]), float(space["high"])
+            params[name] = trial.suggest_float(name, low, high, log=bool(space.get("log", False)))
+        elif kind == "int":
+            low, high = int(space["low"]), int(space["high"])
+            step = space.get("step")
+            params[name] = trial.suggest_int(
+                name, low, high, step=int(step) if step is not None else 1, log=bool(space.get("log", False))
+            )
+        elif kind in {"categorical", "cat"}:
+            params[name] = trial.suggest_categorical(name, list(space["choices"]))
+        else:
+            raise ValueError(f"unsupported search type for {name}: {kind}")
+    return params
 
 
 def _make_pruner(study_cfg: dict[str, Any]) -> optuna.pruners.BasePruner | None:
@@ -54,11 +68,97 @@ def _make_pruner(study_cfg: dict[str, Any]) -> optuna.pruners.BasePruner | None:
     )
 
 
+def _run_sft_trial(
+    *,
+    base: dict[str, Any],
+    trial: optuna.Trial,
+    params: dict[str, Any],
+    trial_cfg: dict[str, Any],
+    trial_dir: Path,
+    run_name: str,
+    study_name: str,
+) -> dict[str, float]:
+    from sft.train import train_from_config
+
+    raw_max_steps = trial_cfg.get("max_steps", None)
+    trial_max_steps = None if raw_max_steps is None else int(raw_max_steps)
+    trial_epochs = trial_cfg.get("num_train_epochs")
+    trial_epochs_f = float(trial_epochs) if trial_epochs is not None else None
+
+    lr = params.get("learning_rate")
+    return train_from_config(
+        base,
+        max_steps=trial_max_steps,
+        num_train_epochs=trial_epochs_f,
+        learning_rate=float(lr) if lr is not None else None,
+        output_dir=trial_dir,
+        run_name=run_name,
+        report_to=["trackio"],
+        max_train_samples=trial_cfg.get("max_train_samples"),
+        max_eval_samples=trial_cfg.get("max_eval_samples"),
+        eval_steps=int(trial_cfg["eval_steps"]) if trial_cfg.get("eval_steps") is not None else None,
+        logging_steps=int(trial_cfg["logging_steps"]) if trial_cfg.get("logging_steps") is not None else None,
+        tracking_extra_config={
+            "optuna_trial": trial.number,
+            "optuna_study": study_name,
+            "stage": "sft",
+            **params,
+            "max_train_samples": trial_cfg.get("max_train_samples"),
+            "max_eval_samples": trial_cfg.get("max_eval_samples"),
+            "subset_policy": "first_n_hf_order_fixed",
+        },
+        save_model=False,
+        optuna_trial=trial,
+    )
+
+
+def _run_trial(
+    *,
+    stage: str,
+    base: dict[str, Any],
+    trial: optuna.Trial,
+    params: dict[str, Any],
+    trial_cfg: dict[str, Any],
+    trial_dir: Path,
+    run_name: str,
+    study_name: str,
+) -> dict[str, float]:
+    if stage == "sft":
+        return _run_sft_trial(
+            base=base,
+            trial=trial,
+            params=params,
+            trial_cfg=trial_cfg,
+            trial_dir=trial_dir,
+            run_name=run_name,
+            study_name=study_name,
+        )
+    if stage == "grpo":
+        raise NotImplementedError(
+            "stage=grpo Optuna trials are not wired yet — add a train_from_config-style "
+            "entry in grpo.train, then hook it here."
+        )
+    raise ValueError(f"unknown sweep stage: {stage!r} (expected sft|grpo)")
+
+
+def _objective_value(metrics: dict[str, float]) -> float:
+    if "eval_loss" in metrics:
+        return float(metrics["eval_loss"])
+    if "loss" in metrics:
+        return float(metrics["loss"])
+    raise RuntimeError(f"no loss in metrics: {metrics}")
+
+
 def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
+    from sft.train import load_config
+
+    stage = str(sweep_cfg.get("stage") or "sft").lower()
     base = load_config(_resolve(sweep_cfg["base_config"]))
     study_cfg = sweep_cfg["study"]
     trial_cfg = sweep_cfg["trial"]
-    search = sweep_cfg["search"]
+    search = sweep_cfg.get("search") or {}
+    if not search:
+        raise ValueError("sweep config needs a non-empty search: block")
 
     storage_path = _resolve(study_cfg["storage"])
     storage_path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,7 +166,7 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
 
     sampler = TPESampler(seed=int(study_cfg.get("seed", 42)))
     pruner = _make_pruner(study_cfg)
-    logger.info("pruner=%s", type(pruner).__name__ if pruner else "None")
+    logger.info("stage=%s pruner=%s search=%s", stage, type(pruner).__name__ if pruner else "None", list(search))
     study = optuna.create_study(
         study_name=str(study_cfg["name"]),
         direction=str(study_cfg.get("direction", "minimize")),
@@ -78,13 +178,12 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
 
     output_root = _resolve(trial_cfg["output_root"])
     output_root.mkdir(parents=True, exist_ok=True)
-    import os
 
     track = sweep_cfg.get("tracking") or {}
     project = str(
         trial_cfg.get("trackio_project")
         or track.get("project")
-        or "smollm-gsm8k-sft-optuna"
+        or f"mathy-{stage}-optuna"
     )
     os.environ.setdefault("TRACKIO_PROJECT", project)
     space = trial_cfg.get("trackio_space_id") or track.get("space_id")
@@ -100,10 +199,6 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
         }
     )
 
-    raw_max_steps = trial_cfg.get("max_steps", None)
-    trial_max_steps = None if raw_max_steps is None else int(raw_max_steps)
-    trial_epochs = trial_cfg.get("num_train_epochs")
-    trial_epochs_f = float(trial_epochs) if trial_epochs is not None else None
     keep_pruned = bool(trial_cfg.get("keep_pruned_dirs", False))
     keep_files = {
         "metrics.json",
@@ -114,45 +209,26 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
     }
 
     def objective(trial: optuna.Trial) -> float:
-        lr = _suggest_lr(trial, search["learning_rate"])
+        params = _suggest_params(trial, search)
         trial_dir = output_root / f"trial-{trial.number:03d}"
         if trial_dir.exists():
             shutil.rmtree(trial_dir)
         trial_dir.mkdir(parents=True, exist_ok=True)
-        run_name = f"{study_cfg['name']}-t{trial.number}-lr{lr:.2e}"
-        logger.info(
-            "trial %d lr=%.3e epochs=%s max_steps=%s train_samples=%s → %s",
-            trial.number,
-            lr,
-            trial_epochs_f,
-            trial_max_steps,
-            trial_cfg.get("max_train_samples"),
-            trial_dir,
-        )
+        lr = params.get("learning_rate")
+        suffix = f"-lr{lr:.2e}" if isinstance(lr, float) else ""
+        run_name = f"{study_cfg['name']}-t{trial.number}{suffix}"
+        logger.info("trial %d stage=%s params=%s → %s", trial.number, stage, params, trial_dir)
 
         try:
-            metrics = train_from_config(
-                base,
-                max_steps=trial_max_steps,
-                num_train_epochs=trial_epochs_f,
-                learning_rate=lr,
-                output_dir=trial_dir,
+            metrics = _run_trial(
+                stage=stage,
+                base=base,
+                trial=trial,
+                params=params,
+                trial_cfg=trial_cfg,
+                trial_dir=trial_dir,
                 run_name=run_name,
-                report_to=["trackio"],
-                max_train_samples=trial_cfg.get("max_train_samples"),
-                max_eval_samples=trial_cfg.get("max_eval_samples"),
-                eval_steps=int(trial_cfg["eval_steps"]) if trial_cfg.get("eval_steps") is not None else None,
-                logging_steps=int(trial_cfg["logging_steps"]) if trial_cfg.get("logging_steps") is not None else None,
-                tracking_extra_config={
-                    "optuna_trial": trial.number,
-                    "optuna_study": study_cfg["name"],
-                    "learning_rate": lr,
-                    "max_train_samples": trial_cfg.get("max_train_samples"),
-                    "max_eval_samples": trial_cfg.get("max_eval_samples"),
-                    "subset_policy": "first_n_hf_order_fixed",
-                },
-                save_model=False,
-                optuna_trial=trial,
+                study_name=str(study_cfg["name"]),
             )
         except optuna.TrialPruned:
             if not keep_pruned and trial_dir.exists():
@@ -165,20 +241,16 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
                         child.unlink(missing_ok=True)
             raise
 
+        value = _objective_value(metrics)
         trial.set_user_attr("metrics", metrics)
-        trial.set_user_attr("learning_rate", lr)
+        trial.set_user_attr("params", params)
         trial.set_user_attr("run_name", run_name)
-
-        if "eval_loss" in metrics:
-            value = float(metrics["eval_loss"])
-        elif "loss" in metrics:
-            value = float(metrics["loss"])
-        else:
-            raise RuntimeError(f"no loss in metrics: {metrics}")
+        trial.set_user_attr("stage", stage)
 
         record = {
             "trial": trial.number,
-            "learning_rate": lr,
+            "stage": stage,
+            "params": params,
             "objective": value,
             "run_name": run_name,
             "max_train_samples": trial_cfg.get("max_train_samples"),
@@ -204,10 +276,10 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
         study.optimize(objective, n_trials=n_to_run)
 
     best = {
+        "stage": stage,
         "best_trial": study.best_trial.number if study.best_trial else None,
         "best_value": study.best_value if study.best_trial else None,
         "best_params": study.best_params if study.best_trial else {},
-        "best_learning_rate": (study.best_params or {}).get("learning_rate") if study.best_trial else None,
         "n_trials_complete": len([t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]),
         "n_trials_pruned": len([t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED]),
         "subset_policy": "first_n_hf_order_fixed",
@@ -217,21 +289,15 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
                 "number": t.number,
                 "state": t.state.name,
                 "value": t.value,
-                "learning_rate": (t.params or {}).get("learning_rate") or t.user_attrs.get("learning_rate"),
+                "params": t.params or t.user_attrs.get("params"),
                 "metrics": t.user_attrs.get("metrics"),
             }
             for t in study.trials
         ],
     }
-    summary_path = output_root / "best.json"
-    summary_path.write_text(json.dumps(best, indent=2) + "\n")
+    (output_root / "best.json").write_text(json.dumps(best, indent=2) + "\n")
     (output_root / "study_summary.json").write_text(json.dumps(best, indent=2) + "\n")
-    logger.info(
-        "best → lr=%s eval_loss=%s (trial %s)",
-        best["best_learning_rate"],
-        best["best_value"],
-        best["best_trial"],
-    )
+    logger.info("best → params=%s value=%s (trial %s)", best["best_params"], best["best_value"], best["best_trial"])
     return study
 
 

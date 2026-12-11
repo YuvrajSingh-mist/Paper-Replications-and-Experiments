@@ -1,10 +1,11 @@
 """Package and push lm-eval run artifacts to a Hugging Face *dataset* repo.
 
-Layout on the Hub::
+Layout on the Hub (Mathy umbrella dataset)::
 
     README.md
-    manifest.json
-    runs/<run_name>/...   # results_*.json, samples_*.jsonl, answers_*.json, logs, SUMMARY.md
+    lm_eval/manifest.json
+    lm_eval/runs/<run_name>/...   # results_*.json, samples_*.jsonl, answers_*.json, logs
+    optuna/...                    # LR sweeps (uploaded separately)
 
 Set ``hf_eval_dataset`` in ``configs/eval.yaml`` (or ``HF_EVAL_DATASET``) to enable
 auto-upload after each ``eval`` run finishes. Requires ``hf auth login`` / ``HF_TOKEN``.
@@ -23,7 +24,8 @@ from typing import Any
 
 logger = logging.getLogger("posttrain.eval.artifacts")
 
-DEFAULT_REPO = "YuvrajSingh9886/smollm-gsm8k-lm-eval"
+DEFAULT_REPO = "YuvrajSingh9886/Mathy"
+LM_EVAL_PREFIX = "lm_eval"
 SKIP_RUN_PREFIXES = ("bench-",)
 SKIP_RUN_SUBSTRINGS = ("-partial-",)
 
@@ -90,26 +92,30 @@ task_categories:
 tags:
   - lm-eval
   - gsm8k
-  - smollm
+  - smollm2
+  - mathy
   - evaluation
-pretty_name: SmolLM GSM8K / instruct lm-eval artifacts
+pretty_name: Mathy — post-train artifacts
 ---
 
-# SmolLM posttrain — lm-eval artifacts
+# Mathy
 
-Structured dumps from [`posttrain`](https://github.com/YuvrajSingh-mist/Paper-Replications-and-Experiments)
-branch `smollm-gsm8k`: aggregated `results_*.json`, per-sample `samples_*.jsonl`,
-readable `answers_*.json`, sweep logs, and `SUMMARY.md` tables.
+Umbrella dataset for the **Mathy** project (SmolLM2-360M-Instruct → GSM8K
+`<reasoning>` / `<answer>` post-training).
 
-## Runs
+Trained checkpoints go to separate model repos: [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft),
+[`mathy-grpo`](https://huggingface.co/YuvrajSingh9886/mathy-grpo) (when pushed).
+
+## lm-eval runs
 
 {run_lines or "_none_"}
 
 ## Layout
 
 ```text
-runs/<run_name>/...
-manifest.json
+lm_eval/runs/<run_name>/...
+lm_eval/manifest.json
+optuna/...
 README.md
 ```
 
@@ -124,10 +130,10 @@ def stage_runs(
     *,
     clean: bool = True,
 ) -> Path:
-    """Copy run dirs into ``staging/runs/<name>/`` and write card + manifest."""
+    """Copy run dirs into ``staging/lm_eval/runs/<name>/`` and write card + manifest."""
     if clean and staging.exists():
         shutil.rmtree(staging)
-    runs_root = staging / "runs"
+    runs_root = staging / LM_EVAL_PREFIX / "runs"
     runs_root.mkdir(parents=True, exist_ok=True)
     for run in run_dirs:
         dest = runs_root / run.name
@@ -157,11 +163,12 @@ def push_staging(staging: Path, repo_id: str, *, private: bool = False) -> str:
         ) from exc
 
     api.create_repo(repo_id=repo_id, repo_type="dataset", private=private, exist_ok=True)
+    # Root card lives at dataset root; lm_eval/ subtree uploaded with it.
     api.upload_folder(
         folder_path=str(staging),
         repo_id=repo_id,
         repo_type="dataset",
-        commit_message=f"eval artifacts {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
+        commit_message=f"lm_eval artifacts {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
     )
     return f"https://huggingface.co/datasets/{repo_id}"
 
@@ -189,7 +196,9 @@ def push_lm_eval_root(
     stage = staging or (lm_eval_root.parent / "_hf_eval_staging")
     stage_runs(runs, stage, clean=True)
     manifest = build_manifest(runs, repo)
-    (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    lm_root = stage / LM_EVAL_PREFIX
+    lm_root.mkdir(parents=True, exist_ok=True)
+    (lm_root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     write_dataset_card(stage, manifest)
     url = push_staging(stage, repo, private=private)
     logger.info("pushed %d runs → %s", len(runs), url)
@@ -202,7 +211,7 @@ def push_single_run(
     repo_id: str | None = None,
     private: bool = False,
 ) -> str | None:
-    """Upload one finished eval output folder into ``runs/<name>/`` on the dataset.
+    """Upload one finished eval output folder into ``lm_eval/runs/<name>/`` on Mathy.
 
     Returns Hub URL, or ``None`` if upload is disabled / skipped.
     """
@@ -231,7 +240,7 @@ def push_single_run(
         return None
 
     api.create_repo(repo_id=repo, repo_type="dataset", private=private, exist_ok=True)
-    path_in_repo = f"runs/{run_dir.name}"
+    path_in_repo = f"{LM_EVAL_PREFIX}/runs/{run_dir.name}"
     api.upload_folder(
         folder_path=str(run_dir),
         path_in_repo=path_in_repo,

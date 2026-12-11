@@ -12,7 +12,7 @@ Usage: ./run.sh <command> [args…]
   setup [--train|--worker|--all]   project .venv via uv (default --train)
   data [prepare flags…]            prefetch GSM8K + write outputs/data/gsm8k/
   sft [sft flags…]                 full-model SFT (configs/sft.yaml)
-  sweep [optuna flags…]            Optuna LR sweep (configs/sft_optuna.yaml)
+  sweep [optuna flags…]            Optuna HPO (CONFIG=configs/sft_optuna.yaml)
   grpo [grpo flags…]               GRPO train (configs/grpo.yaml)
   eval [model] [eval flags…]       lm-eval (default model from configs/eval.yaml)
   eval-split [model] […]           instruct suite, one process per task
@@ -61,9 +61,9 @@ case "$cmd" in
     need_venv
     exec bash "${ROOT}/scripts/train_sft.sh" "$@"
     ;;
-  sweep|optuna|sft-optuna)
+  sweep|optuna)
     need_venv
-    exec bash "${ROOT}/scripts/sweep_sft_lr.sh" "$@"
+    exec bash "${ROOT}/scripts/sweep.sh" "$@"
     ;;
   grpo|train-grpo)
     need_venv
