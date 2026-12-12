@@ -469,7 +469,18 @@ Also worth a **lenient** vs **strict** column like the reference worklog (format
 - SmolLM2-**360M**-Instruct SFT data (`smol-smoltalk`) excludes advanced math — unlikely trained on GSM8K train.
 - FineMath pretrain claimed decontam vs GSM8K; **1.7B** SmolTalk path is different (MetaMath etc.).
 
-**Token lengths** — re-measured `2026-12-13` with **`HuggingFaceTB/SmolLM2-360M-Instruct`** tokenizer + current SFT chat (`data.gsm8k`: system + question + `<reasoning>`/`<answer>` gold). Artifacts: `outputs/data_explore/gsm8k_token_lengths.{json,md}` + `gsm8k_token_hist_train.png`.
+**Token lengths** — re-measured `2026-12-13` with **`HuggingFaceTB/SmolLM2-360M-Instruct`** tokenizer + current SFT chat (`data.gsm8k`: system + question + `<reasoning>`/`<answer>` gold). Artifacts: `outputs/data_explore/gsm8k_token_lengths.{json,md}` + `gsm8k_token_hist_train.png` + `gsm8k_k5_prompt_lengths.json`.
+
+**k=5 few-shot prompt lengths** (eval chat: system + 5 demo turns + question + gen prompt; seeds 7/42/1234 on test):
+
+| | mean | median | p95 | p99 | max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| k=5 prompt (pooled) | 1162 | 1152 | 1435 | 1570 | **1803** |
+| k=5 stress (long Q × random demos) | 1292 | 1278 | 1566 | 1711 | **1949** |
+| k=0 prompt | 114 | 110 | 157 | 183 | 240 |
+| SFT full chat (train) | 253 | 240 | 386 | 461 | 606 |
+
+→ **`max_length: 2048`** (32×64) for no cutoff vs k=5 prompt ceiling. In-flight full/LoRA SFT stay on **512**; new bases `configs/sft_max2048.yaml` / `sft_lora_max2048.yaml` + Optuna studies `*_optuna_max2048.yaml` queued after LoRA k=0 eval.
 
 **Train** (n=7473)
 
@@ -633,8 +644,9 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
   - proper tag format **96.6%** (base k=0 was ~0%; base k=5 was ~92.6% with demos)
   - vs **base k=5** strict 0.0882±0.0134: full-FT at k=0 beats prompt-only k=5 on strict
 - [x] `COMPARE_GSM8K.md` SFT-full k=0 filled; SUMMARY at `outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds/SUMMARY.md`
-- [ ] **Full-data LoRA SFT** — *running* (`tmux sft-lora-full`, Optuna best lr/r/α) → then **k=0 × 3 seeds** eval
-- [ ] GRPO full / GRPO LoRA — after LoRA compare is in place
+- [ ] **Full-data LoRA SFT** — *running* (`tmux sft-lora-full` @ **max_length=512**) → **k=0 × 3 seeds** eval
+- [ ] **Optuna @ max_length=2048** (k=5 prompt ceiling) — queued after LoRA k=0: LoRA lr/r/α (`sft_lora_optuna_max2048.yaml`) then full-FT LR (`sft_optuna_max2048.yaml`)
+- [ ] GRPO full / GRPO LoRA — after LoRA compare + max2048 HPO
 
 ---
 
@@ -692,3 +704,4 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-13 | Re-measured GSM8K token lengths with **SmolLM2** tokenizer + `<reasoning>`/`<answer>` SFT chats; wrote hists + stats into WORKLOG / `outputs/data_explore/`. Confirms `max_length=512` truncates ~0.3% train full-chat outliers; no `max_prompt_length` needed (prompt max 275). |
 | 2026-12-13 | Full-FT k=0 × 3 seeds **done**: strict 0.1486 / flex 0.1494 (all seeds); format 96.6%. Beats base k=5 strict (0.0882). COMPARE updated. Launched full-data LoRA SFT (`tmux sft-lora-full`). |
 | 2026-12-13 | **Rule:** every finished GSM8K eval must land in WORKLOG result tables + `COMPARE_GSM8K.md` (not checklist-only). Added `scripts/sync_worklog_gsm8k_results.py` (AUTO H2H block) + wired into `after_ft_k0_eval.sh` / post-LoRA-eval. |
+| 2026-12-13 | Measured **k=5 prompt** max ≈ **1949** toks (SmolLM2 chat). Added `sft_max2048` / `sft_lora_max2048` + Optuna studies; queued after LoRA k=0 (MPS busy). In-flight LoRA stays @ 512. |

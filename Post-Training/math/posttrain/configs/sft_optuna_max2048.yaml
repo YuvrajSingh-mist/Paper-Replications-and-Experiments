@@ -1,0 +1,40 @@
+# Full-FT LR Optuna @ max_length=2048 (k=5 few-shot prompt ceiling).
+# New study — does not resume the old max_length=512 DB.
+stage: sft
+base_config: configs/sft_max2048.yaml
+
+tracking:
+  backend: trackio
+  project: mathy-sft-optuna
+  space_id: YuvrajSingh9886/mathy-trackio
+  also_wandb: false
+
+study:
+  name: sft-gsm8k-lr-bs1-bf16-sub2k-max2048
+  direction: minimize
+  storage: outputs/optuna/sft-gsm8k-lr-max2048.db
+  n_trials: 8
+  seed: 42
+  pruner:
+    type: median
+    n_startup_trials: 2
+    n_warmup_steps: 0
+    interval_steps: 1
+
+trial:
+  num_train_epochs: 1
+  max_steps: null
+  eval_steps: 100
+  max_train_samples: 2048
+  max_eval_samples: 256
+  output_root: outputs/optuna/sft-gsm8k-lr-max2048
+  keep_pruned_dirs: false
+  trackio_project: mathy-sft-optuna
+  logging_steps: 5
+
+search:
+  learning_rate:
+    type: float
+    low: 1.0e-5
+    high: 1.0e-3
+    log: true
