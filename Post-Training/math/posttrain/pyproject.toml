@@ -23,6 +23,7 @@ dependencies = [
     "wandb>=0.31.3",
     "optuna>=4.0",
     "trackio>=0.47.0",
+    "matplotlib>=3.11.2",
 ]
 
 [project.scripts]

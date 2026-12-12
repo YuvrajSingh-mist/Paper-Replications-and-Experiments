@@ -3,20 +3,7 @@
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/sft-gsm8k-full
 seed: 42                        # Trainer seed + data_seed + PYTHONHASHSEED (via train_sft.sh)
-
-lora:
-  enabled: false
-  r: 16
-  alpha: 32
-  dropout: 0.05
-  target_modules:
-    - q_proj
-    - k_proj
-    - v_proj
-    - o_proj
-    - gate_proj
-    - up_proj
-    - down_proj
+# LoRA lives in configs/sft_lora.yaml (and sft_lora_optuna.yaml). Full-FT has no lora: block.
 
 # Hub model id after train: YuvrajSingh9886/mathy-sft
 hub_model_id: YuvrajSingh9886/mathy-sft

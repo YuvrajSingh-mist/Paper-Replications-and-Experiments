@@ -1,12 +1,13 @@
-# LoRA SFT on GSM8K (base Instruct). Used as Optuna base + later full LoRA retrain.
+# LoRA SFT on full GSM8K — Optuna Round-1 best (trial 2): lr≈2.61e-4, r=16, α=128.
+# Training is supervised on the full train split (NOT k-shot). k-shot is eval-only.
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
-output_dir: outputs/sft-lora-gsm8k
+output_dir: outputs/sft-lora-gsm8k-full
 seed: 42
 
 lora:
   enabled: true
   r: 16
-  alpha: 32
+  alpha: 128
   dropout: 0.05
   target_modules:
     - q_proj
@@ -18,18 +19,20 @@ lora:
     - down_proj
 
 hub_model_id: YuvrajSingh9886/mathy-sft-lora
+# Do not chain after_sft (that path is full-FT → LoRA Optuna).
+after_sft: false
 
 tracking:
   backend: trackio
   project: mathy-sft-lora
-  run_name: sft-lora-gsm8k
+  run_name: sft-lora-full-lr2.61e-4-r16-a128
   space_id: YuvrajSingh9886/mathy-trackio
   also_wandb: false
 
 wandb:
   project: mathy-sft-lora
   entity: null
-  run_name: sft-lora-gsm8k
+  run_name: sft-lora-full-lr2.61e-4-r16-a128
   base_url: https://api.wandb.ai
 
 data:
@@ -41,9 +44,9 @@ data:
   max_eval_samples: null
 
 train:
-  learning_rate: 2.0e-4
+  learning_rate: 2.607024758370766e-4   # Optuna best trial 2
   optim: adamw_torch_fused
-  # LoRA is lighter than full FT — match Round-1 Optuna fidelity (unpacked bs=4)
+  # Match Optuna fidelity (unpacked bs=4); LoRA fits where full-FT needed packing+bs2
   per_device_train_batch_size: 4
   per_device_eval_batch_size: 4
   gradient_accumulation_steps: 1

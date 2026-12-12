@@ -131,14 +131,15 @@ def resolve_tasks(cfg: dict, tasks_arg: str | None, suite_arg: str | None) -> st
     return _read_task_file(path)
 
 
-def resolve_model_name(model_path: str) -> str:
-    """Resolve HF id / local dir for lm-eval ``pretrained=``.
+def resolve_model_name(model_path: str) -> tuple[str, str | None]:
+    """Resolve HF id / local dir for lm-eval ``pretrained=`` (+ optional ``peft=``).
 
     Args:
         model_path: HF hub id, checkpoint dir, or PEFT adapter dir.
 
     Returns:
-        Model id/path string. PEFT dirs fall back to ``base_model_name_or_path``.
+        ``(pretrained, peft_or_none)``. Adapter dirs keep the adapter path for
+        ``peft=`` and use ``base_model_name_or_path`` as ``pretrained``.
     """
     model_path_p = Path(model_path)
     adapter_cfg = model_path_p / "adapter_config.json"
@@ -146,12 +147,9 @@ def resolve_model_name(model_path: str) -> str:
         base = json.loads(adapter_cfg.read_text()).get("base_model_name_or_path")
         if not base:
             raise SystemExit(f"PEFT adapter at {model_path_p} missing base_model_name_or_path")
-        logger.warning(
-            "PEFT adapter detected; evaluating base=%s only (merge adapter before eval for LoRA scores)",
-            base,
-        )
-        return base
-    return model_path
+        logger.info("PEFT adapter → pretrained=%s peft=%s", base, model_path_p)
+        return str(base), str(model_path_p.resolve())
+    return model_path, None
 
 
 def _first_response(sample: dict) -> str:
@@ -321,8 +319,11 @@ def main() -> None:
     apply_chat = not args.no_chat_template and bool(cfg.get("apply_chat_template", True))
     log_samples = args.log_samples or bool(cfg.get("log_samples", False))
 
-    model_name = resolve_model_name(model_path)
+    model_name, peft_path = resolve_model_name(model_path)
     model_args = f"pretrained={model_name},dtype={dtype},trust_remote_code=True"
+    if peft_path:
+        model_args += f",peft={peft_path}"
+
 
     fewshot_kw: dict = {}
     if num_fewshot is not None:
