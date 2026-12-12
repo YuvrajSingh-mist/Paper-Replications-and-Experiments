@@ -1,4 +1,4 @@
-"""Research-friendly logging: console + per-run train.log + metrics.jsonl."""
+"""Per-run console + train.log + run_snapshot.json."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-from transformers import TrainerCallback
 
 
 def setup_run_logging(run_dir: Path, *, logger_name: str = "posttrain") -> logging.Logger:
@@ -60,35 +58,3 @@ def write_run_snapshot(run_dir: Path, payload: dict[str, Any]) -> Path:
     }
     path.write_text(json.dumps(blob, indent=2, default=str) + "\n", encoding="utf-8")
     return path
-
-
-class JsonlMetricsCallback(TrainerCallback):
-    """Append every Trainer ``on_log`` dict to ``metrics.jsonl`` (step-aligned)."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():
-            self.path.unlink()
-
-    def on_log(self, args, state, control, logs=None, **kwargs):  # noqa: ANN001
-        if not logs:
-            return control
-        row: dict[str, Any] = {
-            "step": int(state.global_step),
-            "epoch": float(state.epoch) if state.epoch is not None else None,
-            "ts_utc": datetime.now(timezone.utc).isoformat(),
-        }
-        for k, v in logs.items():
-            if isinstance(v, (int, float)):
-                row[k] = float(v)
-            elif v is None or isinstance(v, str):
-                row[k] = v
-            else:
-                try:
-                    row[k] = float(v)
-                except (TypeError, ValueError):
-                    row[k] = str(v)
-        with self.path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row) + "\n")
-        return control

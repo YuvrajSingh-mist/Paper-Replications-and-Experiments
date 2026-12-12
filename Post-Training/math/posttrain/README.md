@@ -6,8 +6,9 @@ TRL SFT → Optuna LR sweep → GRPO → lm-eval. Git branch `smollm-gsm8k`; Hub
 
 | Kind | Hub id |
 | --- | --- |
-| Artifacts dataset | [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, …) |
-| SFT checkpoint | `YuvrajSingh9886/mathy-sft` (after train) |
+| Artifacts dataset | [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, `sft/`, …) |
+| SFT checkpoint | `YuvrajSingh9886/mathy-sft` (after full-param train) |
+| LoRA SFT checkpoint | `YuvrajSingh9886/mathy-sft-lora` (after LoRA retrain) |
 | GRPO checkpoint | `YuvrajSingh9886/mathy-grpo` (after train) |
 
 ## Requirements
@@ -25,9 +26,13 @@ All Python deps install into this repo’s `.venv` via `uv sync`. Nothing goes i
 cd Post-Training/math/posttrain
 ./run.sh setup                 # creates .venv (uv); never uses system pip
 ./run.sh data                  # prefetch GSM8K, write outputs/data/gsm8k/manifest.json
-./run.sh sft --max-steps 2     # smoke SFT
+./run.sh sft --max-steps 2     # smoke SFT (also opens Trackio locally)
 ./run.sh eval --limit 8        # smoke lm-eval
 ```
+
+`./run.sh sft` / `./run.sh sweep` auto-start a **Trackio** dashboard in `tmux` (`http://127.0.0.1:7860/?project=…`) if one isn’t already up. Open that URL in Safari/Chrome (Cursor’s preview can’t reach host localhost). Skip with `SKIP_TRACKIO_DASH=1`.
+
+**Repro:** YAML `seed: 42` → Trainer `seed` + `data_seed` + `PYTHONHASHSEED`. Optuna studies also use `study.seed: 42`.
 
 GRPO rollout Macs (vllm-metal only):
 
@@ -65,16 +70,14 @@ Pass-through flags go to the child script (`./run.sh sft --max-steps 2`, `./run.
 
 ```
 run.sh / setup.sh
-configs/           sft.yaml | sft_optuna.yaml | grpo.yaml | eval.yaml
-src/data/          shared GSM8K builders + prepare
-src/common/        train.log / metrics.jsonl helpers
-src/sweep/         Optuna HPO (stage + search space from YAML)
-src/sft/           SFT trainer
-src/grpo/          GRPO trainer + rewards
-src/grpo/workers/  remote rollouts + LoRA sync
-src/eval/          lm-eval wrapper
-scripts/           child shells called by run.sh
-outputs/           gitignored runs (data/, sft-*, lm_eval/, optuna/, …)
+configs/                 sft.yaml | sft_lora*.yaml | *_optuna.yaml | grpo | eval
+src/common/logging/      metrics.jsonl, run snapshots, Trackio env (import common.logging)
+scripts/logging/         notify.sh + trackio_dash.sh (shared by all stages)
+src/data/                GSM8K builders
+src/sweep/               Optuna HPO
+src/sft/ | src/grpo/ | src/eval/
+scripts/                 train_sft / sweep / after_sft / evals …
+outputs/                 gitignored runs
 ```
 
 ## New experiment branch
@@ -91,7 +94,7 @@ git checkout -b <model>-<task>
 - SFT / Optuna: Trackio projects `mathy-sft` / `mathy-sft-optuna`. Each run also writes `train.log`, `metrics.jsonl`, `run_snapshot.json` under its output dir.
 - View: `uv run trackio show --project mathy-sft`
 - All Hub dumps → [`Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy): `lm_eval/`, `optuna/`. Push evals with `uv run eval-push --root outputs/lm_eval`.
-- Full-data SFT: Optuna best LR in `configs/sft.yaml` (packing on, bs=2, 4 epochs + early stop, full GSM8K test each epoch) → push as **`mathy-sft`**.
+- Full-data SFT: Optuna best LR in `configs/sft.yaml` (packing on, bs=2, 4 epochs + early stop, full GSM8K test each epoch) → push as **`mathy-sft`**. On finish, `scripts/after_sft.sh` uploads then launches LoRA Optuna (`CONFIG=configs/sft_lora_optuna.yaml` — **lr + r + alpha**, 8 trials, same 2k subset recipe).
 
 ## Notes
 

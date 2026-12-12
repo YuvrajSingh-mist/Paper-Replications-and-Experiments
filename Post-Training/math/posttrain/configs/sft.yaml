@@ -2,7 +2,7 @@
 # LR from Optuna Round-1 best (trial 3 ≈ 1.575e-4).
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/sft-gsm8k-full
-seed: 42
+seed: 42                        # Trainer seed + data_seed + PYTHONHASHSEED (via train_sft.sh)
 
 lora:
   enabled: false
@@ -44,6 +44,7 @@ data:
 
 train:
   learning_rate: 1.575e-4         # Optuna best ≈ 1.575132e-4
+  optim: adamw_torch_fused        # MPS fused AdamW (faster optim.step than default)
   # packing fills max_length=512 → ~2–3× memory vs unpacked; bs=4 OOM'd ~step 25 on 16GB
   per_device_train_batch_size: 2
   per_device_eval_batch_size: 2
@@ -69,3 +70,5 @@ train:
   bf16: true
   fp16: false
   pad_to_multiple_of: 64
+  # HF: log train_runtime + train_tokens_per_second each logging step (Trackio throughput)
+  include_num_input_tokens_seen: non_padding

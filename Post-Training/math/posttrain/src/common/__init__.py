@@ -1,9 +1,18 @@
-"""Shared helpers used across SFT / GRPO / sweep / eval."""
+"""Shared helpers used across SFT / GRPO / sweep / eval.
 
-from common.logging_utils import JsonlMetricsCallback, setup_run_logging, write_run_snapshot
+Logging / Trackio / metrics live in ``common.logging`` (see also ``scripts/logging/``).
+"""
+
+from common.logging import (
+    JsonlMetricsCallback,
+    MetricsHygieneCallback,
+    setup_run_logging,
+    write_run_snapshot,
+)
 
 __all__ = [
     "JsonlMetricsCallback",
+    "MetricsHygieneCallback",
     "setup_run_logging",
     "write_run_snapshot",
 ]

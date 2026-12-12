@@ -13,6 +13,100 @@
 
 ---
 
+## Mac Mini wall-clock diary (blog numbers)
+
+What a **16 GB Apple M4 Mac Mini** actually spent on the Mathy pipeline so far. Times are wall-clock from logs (tmux / `train.log` / result JSON timestamps), not GPU-only. Useful for “can you research post-train on a Mini?” write-ups: yes — overnight evals, evening HPO, overnight-ish full SFT.
+
+**Machine:** Mac mini (M4, 16 GB unified) · PyTorch **2.15** MPS · transformers **5.23** · TRL **1.16** · bf16 + `pad_to_multiple_of=64`.
+
+### Headline totals
+
+| Stage | What ran | Wall-clock | Notes |
+| --- | --- | ---: | --- |
+| **Baseline lm-eval** | GSM8K test n=1319 · k=1…5 × seeds `{7,42,1234}` = **15** cells · greedy · `batch=32` · `max_gen=1024` · fp16 | **~14.6 h** | `2026-12-11 05:52 → 20:27 IST` · ~42 min/cell at k=1 → ~75 min at k=5 (longer prompts) |
+| **Optuna Round-1** | 8 trials · fixed 2048 train / 256 eval · 1 epoch · bf16 **bs=4** · unpacked · TPE + MedianPruner | **~2.8 h** | `20:27 → 23:16 IST` · 4 complete (~26 min each) + 4 pruned (~5–20 min) |
+| **Full-data SFT** *(in progress)* | full GSM8K train · packing · bf16 **bs=2** · 4 epochs + early-stop · full test each epoch | **~5.0–5.5 h** projected | ~2.3 s/it · 7864 steps · plus ~few min/eval × ≤4; OOM’d once at packing bs=4 (~step 25) then restarted |
+
+**One-day story:** start a k×seed baseline in the morning → Optuna after dinner → kick full SFT before bed. All unattended under `tmux` + macOS `notify.sh`.
+
+### lm-eval k×seed (detail)
+
+| k | Typical wall / seed | 3 seeds |
+| ---: | ---: | ---: |
+| 1 | ~42–43 min | ~2.1 h |
+| 2 | ~45–49 min | ~2.4 h |
+| 3 | ~56–62 min | ~3.0 h |
+| 4 | ~65–72 min | ~3.4 h |
+| 5 | ~74–76 min | ~3.8 h |
+| **All 15** | | **~14.6 h** |
+
+Source: `outputs/lm_eval/SmolLM2-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/ksweep_3seeds.log` + per-cell `results_*.json` timestamps.
+
+### Optuna Round-1 (detail)
+
+| Trial | State | Train runtime (Trainer) | Approx wall |
+| ---: | --- | ---: | ---: |
+| 0–3 | COMPLETE | **~26.2–26.5 min** each (`train_runtime≈1570–1591 s`) | ~1.75 h sum |
+| 4–7 | PRUNED | — | ~5–20 min each · ~1 h sum |
+| **Study** | 4 complete + 4 pruned | | **~2 h 49 min** end-to-end |
+
+Best: trial 3 · `lr≈1.575e-4` · `eval_loss≈0.476`. Artifacts: [`Mathy/optuna/`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/optuna).
+
+### Full SFT (running → fill when done)
+
+| Field | Value |
+| --- | --- |
+| Config | `configs/sft.yaml` · LR Optuna best · packing · bs=2 · 4 epochs · early-stop patience 2 |
+| Steps | 3931 packed train seqs → **983 steps/epoch** · **7864** max steps @ 4 epochs |
+| Throughput | **~2.2–2.4 s/it** · ~400–450 tok/s (packed 2×512) |
+| Optimizer | `adamw_torch_fused` (default now) |
+| Started | `2026-12-12 02:58 IST` (fused restart; earlier bs=2 default-AdamW run archived `_pre_fused_adamw/`) |
+| Projected finish | **~5–5.5 h** if all 4 epochs (earlier if early-stop) |
+| Hub target | `YuvrajSingh9886/mathy-sft` |
+
+*Update this row with actual `train_runtime` + wall when `trainer.train() done`.*
+
+### Ablation: fused AdamW on MPS (2026-12-12)
+
+Cancelled the default-AdamW full SFT (~2.32 s/it steady) and restarted with `optim: adamw_torch_fused`.
+
+| Setup | Steady s/it (mean) |
+| --- | ---: |
+| Default AdamW (bs=2 packing, steps ≥100) | **2.32** |
+| `adamw_torch_fused` (same, steps ~20–36) | **2.32** |
+
+**Verdict:** no wall-clock win here — forward/backward + packing dominates; optimizer step is a rounding error on this workload. Keep fused on anyway (correct default on modern torch/MPS; helps more when the model is tiny or step count is huge with cheap forwards).
+
+### Takeaways for a Mini blog
+
+- **Eval dominates calendar time** for a careful baseline (k×seed × long `max_gen`) — budget a workday.
+- **HPO is cheap** if you keep fidelity low (2k subset + pruner); Round-1 fit in an evening.
+- **Full FT of 360M is overnight-scale**, not weekend-scale — packing helps tokens/step; 16 GB still caps batch hard.
+- **Fused AdamW ≠ free speedup** for full 360M SFT on MPS; measure before claiming it.
+- Expect MPS to be **several× slower than a mid CUDA GPU**; the point is ownership, privacy, and iteration without a cloud bill — not winning a throughput race.
+
+### SFT metrics researchers actually watch (Trackio)
+
+From [TRL SFT logged metrics](https://huggingface.co/docs/trl/sft_trainer) + common practice:
+
+| Keep / chart | Why |
+| --- | --- |
+| **`loss` / `eval_loss`** | Primary fit signal; early-stop on `eval_loss` |
+| **`grad_norm`** | Exploding/vanishing grads; LR too high |
+| **`learning_rate`** | Confirm schedule / warmup |
+| **`entropy`** | Predictive uncertainty — collapse vs healthy learning |
+| **`num_tokens`** | Data progress (esp. with packing) |
+| **Throughput** | `train_tokens_per_second` (+ `train_runtime` elapsed); eval: `eval_runtime`, `eval_samples_per_second`, **`eval_tokens_per_second`** |
+| **`elapsed_sec`** | Wall clock since train start (blog timings) |
+
+| Drop | Why |
+| --- | --- |
+| **`mean_token_accuracy`** | Teacher-forcing top-1 ≠ GSM8K answer accuracy — misleading on dashboards |
+
+Wired for **next** runs (LoRA Optuna / later SFT): drop token-acc from logs; enable `include_num_input_tokens_seen`; enrich eval tok/s + `elapsed_sec`. Current full SFT mid-flight keeps old logging until it finishes.
+
+---
+
 ## Decisions finalized (2026-12-11)
 
 Locked choices for the current SmolLM2 re-baseline + Optuna Round-1. Each row = what / why / how + source.
@@ -125,14 +219,15 @@ uv run trackio show --project mathy-sft-optuna
 | --- | --- |
 | Session | `tmux gsm8k-ksweep` |
 | Model | SmolLM2-360M-Instruct |
-| Current | **Restarted** after bf16 bsz probe (paused MPS). Fresh k=1…5 × 3 seeds. |
+| Current | **Done** — 15/15 cells · wall **~14.6 h** (see [wall-clock diary](#mac-mini-wall-clock-diary-blog-numbers)). |
 | Output | `outputs/lm_eval/SmolLM2-360M-Instruct-reasoning-gsm8k-k1-5-3seeds/` |
-| On finish | Done — SUMMARY/HF uploaded; Optuna Round-1 complete (`best.json`) |
+| On finish | SUMMARY + Hub under [`Mathy/lm_eval/`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy); Optuna Round-1 **~2.8 h**; full SFT running → `mathy-sft`. |
 
 ---
 
 ## On this page
 
+- [Mac Mini wall-clock diary](#mac-mini-wall-clock-diary-blog-numbers)
 - [Decisions finalized](#decisions-finalized-2026-12-11)
 - [Problem & format](#problem--format)
 - [Stack & layout](#stack--layout)
@@ -488,3 +583,6 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-11 | Switched experiment tracking to **Trackio** (`report_to=trackio`, Space + local). Per-run `train.log` / `metrics.jsonl` / `run_snapshot.json`. Accelerate: Trainer-managed MPS (no `device_map`). |
 | 2026-12-11 | SmolLM2 k×seed eval **done** (best strict ≈ k=5); Optuna Round-1 **done** — best `lr≈1.58e-4`. Documented that **`n_trials=8` + TPE is a current Mac scout only** (Optuna recommends ~100–1000 for TPE); future: ~15–25 trials and/or GP / log-grid. macOS `notify.sh` for complete/error alerts. |
 | 2026-12-12 | Removed one-shot `after_ksweep` / aggregate / `monitor_optuna`. Generalized Optuna entry: `scripts/sweep.sh` + `sweep.optuna_sweep` (`stage` + arbitrary `search:`); SFT config remains `configs/sft_optuna.yaml`. |
+| 2026-12-12 | Locked Hub brand **Mathy** (dataset `Mathy`, models `mathy-sft` / `mathy-grpo`); merged old lm-eval + optuna datasets. Full SFT: packing bs=4 OOM → **bs=2**. Wrote **Mac Mini wall-clock diary** (ksweep ~14.6 h, Optuna ~2.8 h, SFT ~5–5.5 h projected). |
+| 2026-12-12 | Cancelled mid-SFT; switched to `adamw_torch_fused`. **No speedup** vs default AdamW (~2.32 s/it both). Left fused on; documented ablation. |
+| 2026-12-12 | Armed post-SFT handoff: upload `mathy-sft` + `Mathy/sft/full/`, then LoRA Optuna (`configs/sft_lora_optuna.yaml`) — search **lr + lora_r + lora_alpha**, n_trials=8, same 2k/256/1-epoch/MedianPruner recipe. |

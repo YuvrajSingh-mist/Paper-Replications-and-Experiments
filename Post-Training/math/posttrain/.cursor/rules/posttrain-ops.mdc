@@ -9,7 +9,7 @@ Launch eval sweeps, SFT, Optuna, GRPO, and vLLM workers with `tmux new-session -
 
 # User alerts
 
-Cursor `AGENT_LOOP_WAKE_*` / `notify_on_output` only wake the agent when that shell is alive — not a reliable user ping. On complete/error, call `bash scripts/lib/notify.sh "<title>" "<message>"` from the tmux job (macOS Notification Center + `outputs/notify.log`).
+Cursor `AGENT_LOOP_WAKE_*` / `notify_on_output` only wake the agent when that shell is alive — not a reliable user ping. On complete/error, call `bash scripts/logging/notify.sh "<title>" "<message>"` from the tmux job (macOS Notification Center + `outputs/notify.log`).
 
 # Monitor cadence
 

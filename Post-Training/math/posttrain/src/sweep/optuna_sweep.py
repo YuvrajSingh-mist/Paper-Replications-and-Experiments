@@ -68,6 +68,26 @@ def _make_pruner(study_cfg: dict[str, Any]) -> optuna.pruners.BasePruner | None:
     )
 
 
+def _apply_sft_search_params(base: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """Copy base cfg and apply Optuna params (LR + optional LoRA r/alpha)."""
+    import copy
+
+    cfg = copy.deepcopy(base)
+    if "learning_rate" in params and params["learning_rate"] is not None:
+        cfg.setdefault("train", {})["learning_rate"] = float(params["learning_rate"])
+
+    lora_r = params.get("lora_r", params.get("r"))
+    lora_alpha = params.get("lora_alpha", params.get("alpha"))
+    if lora_r is not None or lora_alpha is not None:
+        lora = cfg.setdefault("lora", {})
+        lora["enabled"] = True
+        if lora_r is not None:
+            lora["r"] = int(lora_r)
+        if lora_alpha is not None:
+            lora["alpha"] = int(lora_alpha)
+    return cfg
+
+
 def _run_sft_trial(
     *,
     base: dict[str, Any],
@@ -85,9 +105,10 @@ def _run_sft_trial(
     trial_epochs = trial_cfg.get("num_train_epochs")
     trial_epochs_f = float(trial_epochs) if trial_epochs is not None else None
 
+    cfg = _apply_sft_search_params(base, params)
     lr = params.get("learning_rate")
     return train_from_config(
-        base,
+        cfg,
         max_steps=trial_max_steps,
         num_train_epochs=trial_epochs_f,
         learning_rate=float(lr) if lr is not None else None,
@@ -106,6 +127,7 @@ def _run_sft_trial(
             "max_train_samples": trial_cfg.get("max_train_samples"),
             "max_eval_samples": trial_cfg.get("max_eval_samples"),
             "subset_policy": "first_n_hf_order_fixed",
+            "lora_enabled": bool((cfg.get("lora") or {}).get("enabled")),
         },
         save_model=False,
         optuna_trial=trial,
@@ -215,8 +237,14 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
             shutil.rmtree(trial_dir)
         trial_dir.mkdir(parents=True, exist_ok=True)
         lr = params.get("learning_rate")
-        suffix = f"-lr{lr:.2e}" if isinstance(lr, float) else ""
-        run_name = f"{study_cfg['name']}-t{trial.number}{suffix}"
+        parts = [f"t{trial.number}"]
+        if isinstance(lr, float):
+            parts.append(f"lr{lr:.2e}")
+        if params.get("lora_r") is not None:
+            parts.append(f"r{int(params['lora_r'])}")
+        if params.get("lora_alpha") is not None:
+            parts.append(f"a{int(params['lora_alpha'])}")
+        run_name = f"{study_cfg['name']}-{'-'.join(parts)}"
         logger.info("trial %d stage=%s params=%s → %s", trial.number, stage, params, trial_dir)
 
         try:

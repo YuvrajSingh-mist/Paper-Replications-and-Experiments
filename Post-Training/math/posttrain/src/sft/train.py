@@ -19,7 +19,12 @@ import yaml
 from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
-from common.logging_utils import JsonlMetricsCallback, setup_run_logging, write_run_snapshot
+from common.logging import (
+    JsonlMetricsCallback,
+    MetricsHygieneCallback,
+    setup_run_logging,
+    write_run_snapshot,
+)
 from data.gsm8k import build_gsm8k_sft_dataset
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -314,8 +319,11 @@ def train_from_config(
     sft_kwargs: dict[str, Any] = dict(
         output_dir=str(out),
         run_name=resolved_run_name,
+        # Repro: model/dropout seed + DataLoader seed (same YAML `seed:` by default)
         seed=int(cfg.get("seed", 42)),
+        data_seed=int(t.get("data_seed", cfg.get("seed", 42))),
         learning_rate=float(t["learning_rate"]),
+        optim=str(t.get("optim", "adamw_torch_fused")),
         per_device_train_batch_size=int(t["per_device_train_batch_size"]),
         per_device_eval_batch_size=int(t.get("per_device_eval_batch_size", t["per_device_train_batch_size"])),
         gradient_accumulation_steps=int(t["gradient_accumulation_steps"]),
@@ -338,6 +346,8 @@ def train_from_config(
         gradient_checkpointing=bool(t.get("gradient_checkpointing", True)),
         dataloader_pin_memory=bool(t.get("dataloader_pin_memory", False)),
         dataloader_num_workers=int(t.get("dataloader_num_workers", 0)),
+        # Enables train_runtime + train_tokens_per_second on each log (HF speed_metrics).
+        include_num_input_tokens_seen=str(t.get("include_num_input_tokens_seen", "non_padding")),
         report_to=report,
         project=project,
         max_steps=resolved_max_steps,
@@ -365,6 +375,8 @@ def train_from_config(
         trainer_kwargs["peft_config"] = peft_config
 
     trainer = SFTTrainer(**trainer_kwargs)
+    # Hygiene first so Trackio never sees mean_token_accuracy; adds eval tok/s + elapsed_sec.
+    trainer.callback_handler.callbacks.insert(0, MetricsHygieneCallback())
     trainer.add_callback(JsonlMetricsCallback(out / "metrics.jsonl"))
     if torch.backends.mps.is_available():
         trainer.add_callback(MpsCacheCallback(every_steps=5))

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launch an Optuna sweep YAML (SFT/GRPO/… — stage + search space live in the config).
 #   CONFIG=configs/sft_optuna.yaml bash scripts/sweep.sh
-#   CONFIG=configs/grpo_optuna.yaml bash scripts/sweep.sh   # when wired
+#   CONFIG=configs/sft_lora_optuna.yaml bash scripts/sweep.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -17,7 +17,21 @@ fi
 
 set -a
 # shellcheck disable=SC1091
-source <(uv run python scripts/lib/tracking_env.py "${CONFIG_PATH}" --mode optuna ${CHECK_FLAG})
+source <(uv run python -m common.logging.tracking "${CONFIG_PATH}" --mode optuna ${CHECK_FLAG})
 set +a
+
+SEED="$(uv run python - <<PY
+import yaml
+from pathlib import Path
+cfg = yaml.safe_load(Path("${CONFIG_PATH}").read_text()) or {}
+print(int((cfg.get("study") or {}).get("seed", cfg.get("seed", 42))))
+PY
+)"
+export PYTHONHASHSEED="${PYTHONHASHSEED:-$SEED}"
+
+# shellcheck disable=SC1091
+source "${ROOT}/scripts/logging/trackio_dash.sh"
+TRACKIO_URL="$(trackio_dash_ensure "${TRACKIO_PROJECT}")"
+echo "Sweep seed=${SEED}  config=${CONFIG_PATH}  trackio=${TRACKIO_URL}" >&2
 
 exec uv run sweep --config "${CONFIG_PATH}" "$@"
