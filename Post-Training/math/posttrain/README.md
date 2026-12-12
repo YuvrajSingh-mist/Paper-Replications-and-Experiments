@@ -30,7 +30,7 @@ cd Post-Training/math/posttrain
 ./run.sh eval --limit 8        # smoke lm-eval
 ```
 
-`./run.sh sft` / `./run.sh sweep` auto-start a **Trackio** dashboard in `tmux` (`http://127.0.0.1:7860/?project=…`) if one isn’t already up. Open that URL in Safari/Chrome (Cursor’s preview can’t reach host localhost). Skip with `SKIP_TRACKIO_DASH=1`.
+`./run.sh sft` / `./run.sh sweep` start a **Trackio** dashboard in `tmux` if `:7860` is free (`http://127.0.0.1:7860/?project=…`). Open in Safari/Chrome. Skip with `SKIP_TRACKIO_DASH=1`.
 
 **Repro:** YAML `seed: 42` → Trainer `seed` + `data_seed` + `PYTHONHASHSEED`. Optuna studies also use `study.seed: 42`.
 
@@ -45,7 +45,9 @@ GRPO rollout Macs (vllm-metal only):
 Long jobs should run under tmux so they survive laptop sleep / Cursor exit:
 
 ```bash
+# Full SFT: configs/sft.yaml has after_sft: true → Hub upload + LoRA Optuna on success
 tmux new-session -d -s sft './run.sh sft'
+# Backup handoff (log+final, not tmux death): tmux new-session -d -s sft-handoff './scripts/watch_after_sft.sh'
 tmux new-session -d -s ksweep './run.sh eval-ksweep'
 ```
 
@@ -72,7 +74,6 @@ Pass-through flags go to the child script (`./run.sh sft --max-steps 2`, `./run.
 run.sh / setup.sh
 configs/                 sft.yaml | sft_lora*.yaml | *_optuna.yaml | grpo | eval
 src/common/logging/      metrics.jsonl, run snapshots, Trackio env (import common.logging)
-scripts/logging/         notify.sh + trackio_dash.sh (shared by all stages)
 src/data/                GSM8K builders
 src/sweep/               Optuna HPO
 src/sft/ | src/grpo/ | src/eval/

@@ -4,14 +4,33 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-NOTIFY="${ROOT}/scripts/logging/notify.sh"
+# Optional personal convenience (not in-repo): ~/.local/bin/posttrain-notify
+_notify() {
+  if command -v posttrain-notify >/dev/null 2>&1; then
+    posttrain-notify "$@" || true
+  elif [[ -x "${HOME}/.local/bin/posttrain-notify" ]]; then
+    "${HOME}/.local/bin/posttrain-notify" "$@" || true
+  fi
+}
+
 SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full}"
 HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft}"
 HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"
 LORA_CONFIG="${LORA_CONFIG:-configs/sft_lora_optuna.yaml}"
 
-mkdir -p outputs/optuna
-bash "$NOTIFY" 'SFT done' 'Uploading mathy-sft + artifacts, then LoRA Optuna…'
+mkdir -p outputs/optuna "$SFT_OUT"
+# Single-flight vs train_sft AFTER_SFT + watch_after_sft
+exec 9>"${SFT_OUT}/.after_sft.lock"
+if ! flock -n 9; then
+  echo "after_sft: another handoff holds the lock — exiting"
+  exit 0
+fi
+if [[ -f "${SFT_OUT}/.after_sft_done" ]]; then
+  echo "after_sft: already completed — exiting"
+  exit 0
+fi
+date -u +'%Y-%m-%dT%H:%M:%SZ' >"${SFT_OUT}/.after_sft_started"
+_notify 'SFT done' 'Uploading mathy-sft + artifacts, then LoRA Optuna…'
 
 uv run python - <<PY
 from pathlib import Path
@@ -23,6 +42,9 @@ model_repo = "${HUB_MODEL}"
 data_repo = "${HUB_DATA}"
 
 create_repo(model_repo, repo_type="model", exist_ok=True, private=False)
+# Hub model = final/ only (best checkpoint). Skip mid-run ckpts (~GB each) + logs.
+final = out / "final"
+assert final.is_dir(), f"missing {final}"
 card = """---
 license: apache-2.0
 base_model: HuggingFaceTB/SmolLM2-360M-Instruct
@@ -36,22 +58,12 @@ Full-parameter SFT of SmolLM2-360M-Instruct on GSM8K with \`<reasoning>\` / \`<a
 
 Artifacts: [\`YuvrajSingh9886/Mathy\`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy).
 """
-(out / "README.md").write_text(card)
-ignore = [
-    "checkpoint-*/optimizer.pt",
-    "checkpoint-*/scheduler.pt",
-    "checkpoint-*/rng_state.pth",
-    "checkpoint-*/trainer_state.json",
-    "_*/**",
-    "train_console.log",
-    "monitor.log",
-]
+(final / "README.md").write_text(card)
 api.upload_folder(
-    folder_path=str(out),
+    folder_path=str(final),
     repo_id=model_repo,
     repo_type="model",
-    commit_message="mathy-sft full-param GSM8K checkpoint",
-    ignore_patterns=ignore,
+    commit_message="mathy-sft full-param GSM8K (best checkpoint)",
 )
 print(f"model → https://huggingface.co/{model_repo}")
 
@@ -75,14 +87,18 @@ tmux new-session -d -s sft-lora-optuna "cd '${ROOT}' && \
   (CONFIG='${LORA_CONFIG}' ./run.sh sweep 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \
   EC=\${PIPESTATUS[0]}; \
   if [ \$EC -eq 0 ]; then \
-    bash scripts/logging/notify.sh 'LoRA Optuna done' 'Uploading to Mathy/optuna/sft-lora-hpo…'; \
-    bash scripts/upload_lora_optuna.sh && \
-    bash scripts/logging/notify.sh 'LoRA Optuna uploaded' 'Hub Mathy/optuna/sft-lora-hpo ready'; \
+    if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna done' 'Uploading…'; \
+    elif [ -x \"\$HOME/.local/bin/posttrain-notify\" ]; then \"\$HOME/.local/bin/posttrain-notify\" 'LoRA Optuna done' 'Uploading…'; fi; \
+    bash scripts/upload_lora_optuna.sh; \
+    if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna uploaded' 'Hub ready'; \
+    elif [ -x \"\$HOME/.local/bin/posttrain-notify\" ]; then \"\$HOME/.local/bin/posttrain-notify\" 'LoRA Optuna uploaded' 'Hub ready'; fi; \
   else \
-    bash scripts/logging/notify.sh 'LoRA Optuna failed' \"exit \$EC — see sft-lora-hpo-console.log\"; \
+    if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna failed' \"exit \$EC\"; \
+    elif [ -x \"\$HOME/.local/bin/posttrain-notify\" ]; then \"\$HOME/.local/bin/posttrain-notify\" 'LoRA Optuna failed' \"exit \$EC\"; fi; \
   fi; \
   exit \$EC"
 
-bash "$NOTIFY" 'LoRA Optuna started' "tmux sft-lora-optuna · ${LORA_CONFIG} (lr, r, alpha · 8 trials)"
+_notify 'LoRA Optuna started' "tmux sft-lora-optuna · ${LORA_CONFIG} (lr, r, alpha · 8 trials)"
+date -u +'%Y-%m-%dT%H:%M:%SZ' >"${SFT_OUT}/.after_sft_done"
 echo "launched tmux sft-lora-optuna"
 tmux ls

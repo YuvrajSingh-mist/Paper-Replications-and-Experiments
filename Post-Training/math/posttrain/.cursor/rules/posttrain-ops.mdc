@@ -7,9 +7,16 @@ alwaysApply: true
 
 Launch eval sweeps, SFT, Optuna, GRPO, and vLLM workers with `tmux new-session -d -s <name>`. `after_ksweep.sh` already starts Optuna in `tmux sft-optuna` and `optuna-monitor`. Do not leave these only in a Cursor-attached shell.
 
+# Handoffs (hard rule — burned real wall-clock once)
+
+- **Never** gate post-train handoffs on `tmux has-session` dying. Sessions can linger (orphan wrappers, deleted notify paths, hung tee).
+- **Never** call deleted / in-repo notify shims (`scripts/lib/notify.sh`, `scripts/logging/*`). Notify is optional personal `~/.local/bin/posttrain-notify` only, best-effort (`|| true`).
+- Key completion off **`train.log` markers** (`trainer.train() done` + `done →`) and **`final/`**, or chain in-process via `AFTER_SFT=1` / `after_sft: true` in `configs/sft.yaml` (`train_sft.sh` → `after_sft.sh`).
+- Safety net: `scripts/watch_after_sft.sh` (log+final poll + flock). Prefer in-process chain; watcher is backup.
+
 # User alerts
 
-Cursor `AGENT_LOOP_WAKE_*` / `notify_on_output` only wake the agent when that shell is alive — not a reliable user ping. On complete/error, call `bash scripts/logging/notify.sh "<title>" "<message>"` from the tmux job (macOS Notification Center + `outputs/notify.log`).
+Cursor `AGENT_LOOP_WAKE_*` / `notify_on_output` only wake the agent when that shell is alive — not a reliable user ping. On complete/error, optionally call personal `posttrain-notify` (`~/.local/bin/posttrain-notify`) — not part of the repo.
 
 # Monitor cadence
 

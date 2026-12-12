@@ -27,7 +27,7 @@ What a **16 GB Apple M4 Mac Mini** actually spent on the Mathy pipeline so far. 
 | **Optuna Round-1** | 8 trials · fixed 2048 train / 256 eval · 1 epoch · bf16 **bs=4** · unpacked · TPE + MedianPruner | **~2.8 h** | `20:27 → 23:16 IST` · 4 complete (~26 min each) + 4 pruned (~5–20 min) |
 | **Full-data SFT** *(in progress)* | full GSM8K train · packing · bf16 **bs=2** · 4 epochs + early-stop · full test each epoch | **~5.0–5.5 h** projected | ~2.3 s/it · 7864 steps · plus ~few min/eval × ≤4; OOM’d once at packing bs=4 (~step 25) then restarted |
 
-**One-day story:** start a k×seed baseline in the morning → Optuna after dinner → kick full SFT before bed. All unattended under `tmux` + macOS `notify.sh`.
+**One-day story:** start a k×seed baseline in the morning → Optuna after dinner → kick full SFT before bed. All unattended under `tmux` (optional personal `~/.local/bin/posttrain-notify` for macOS pings — not in-repo).
 
 ### lm-eval k×seed (detail)
 
@@ -581,7 +581,7 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-11 | Widened Optuna LR to **1e-5…1e-3** (was 1e-6…5e-5). Rationale: 2e-4…1e-3 is LoRA/TRL-PEFT; full FT default 2e-5; HF SmolLM2-360M recipe uses **1e-3**. Documented in Decisions finalized + sources. |
 | 2026-12-11 | **bf16 bsz probe:** bs=4 endurance 30 OK (~2.9s/it); bs=6 short OK then OOM; bs≥8 swap-thrash. Locked **bs=4**. Restarted lm-eval ksweep → Optuna handoff. |
 | 2026-12-11 | Switched experiment tracking to **Trackio** (`report_to=trackio`, Space + local). Per-run `train.log` / `metrics.jsonl` / `run_snapshot.json`. Accelerate: Trainer-managed MPS (no `device_map`). |
-| 2026-12-11 | SmolLM2 k×seed eval **done** (best strict ≈ k=5); Optuna Round-1 **done** — best `lr≈1.58e-4`. Documented that **`n_trials=8` + TPE is a current Mac scout only** (Optuna recommends ~100–1000 for TPE); future: ~15–25 trials and/or GP / log-grid. macOS `notify.sh` for complete/error alerts. |
+| 2026-12-11 | SmolLM2 k×seed eval **done** (best strict ≈ k=5); Optuna Round-1 **done** — best `lr≈1.58e-4`. Documented that **`n_trials=8` + TPE is a current Mac scout only** (Optuna recommends ~100–1000 for TPE); future: ~15–25 trials and/or GP / log-grid. |
 | 2026-12-12 | Removed one-shot `after_ksweep` / aggregate / `monitor_optuna`. Generalized Optuna entry: `scripts/sweep.sh` + `sweep.optuna_sweep` (`stage` + arbitrary `search:`); SFT config remains `configs/sft_optuna.yaml`. |
 | 2026-12-12 | Locked Hub brand **Mathy** (dataset `Mathy`, models `mathy-sft` / `mathy-grpo`); merged old lm-eval + optuna datasets. Full SFT: packing bs=4 OOM → **bs=2**. Wrote **Mac Mini wall-clock diary** (ksweep ~14.6 h, Optuna ~2.8 h, SFT ~5–5.5 h projected). |
 | 2026-12-12 | Cancelled mid-SFT; switched to `adamw_torch_fused`. **No speedup** vs default AdamW (~2.32 s/it both). Left fused on; documented ablation. |

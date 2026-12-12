@@ -315,6 +315,10 @@ def train_from_config(
     if load_best and eval_strategy != save_strategy:
         # HF requires matching strategies when loading best at end
         save_strategy = eval_strategy
+    # EarlyStoppingCallback asserts metric_for_best_model; skip entirely when save_model=False
+    # (Optuna trials inherit early_stopping_patience from full SFT YAML but do not checkpoint).
+    patience_raw = t.get("early_stopping_patience")
+    use_early_stop = patience_raw is not None and has_eval and save_model
 
     sft_kwargs: dict[str, Any] = dict(
         output_dir=str(out),
@@ -356,7 +360,7 @@ def train_from_config(
         load_best_model_at_end=load_best,
         disable_tqdm=False,
     )
-    if load_best:
+    if load_best or use_early_stop:
         sft_kwargs["metric_for_best_model"] = str(t.get("metric_for_best_model", "eval_loss"))
         sft_kwargs["greater_is_better"] = bool(t.get("greater_is_better", False))
     if space_id:
@@ -382,13 +386,13 @@ def train_from_config(
         trainer.add_callback(MpsCacheCallback(every_steps=5))
     if optuna_trial is not None:
         trainer.add_callback(OptunaPruningCallback(optuna_trial, metric="eval_loss"))
-    patience = t.get("early_stopping_patience")
-    if patience is not None and has_eval:
+    # Skip early stop when save_model=False (Optuna) — HF still requires metric_for_best_model.
+    if use_early_stop:
         from transformers import EarlyStoppingCallback
 
         trainer.add_callback(
             EarlyStoppingCallback(
-                early_stopping_patience=int(patience),
+                early_stopping_patience=int(patience_raw),
                 early_stopping_threshold=float(t.get("early_stopping_threshold", 0.0)),
             )
         )

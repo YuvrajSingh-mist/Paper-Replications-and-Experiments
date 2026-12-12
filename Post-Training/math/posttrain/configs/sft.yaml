@@ -20,6 +20,10 @@ lora:
 
 # Hub model id after train: YuvrajSingh9886/mathy-sft
 hub_model_id: YuvrajSingh9886/mathy-sft
+# On success, train_sft.sh chains scripts/after_sft.sh (Hub + LoRA Optuna).
+# Do not gate this on tmux death or in-repo notify — see watch_after_sft.sh.
+after_sft: true
+
 
 tracking:
   backend: trackio

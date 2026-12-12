@@ -23,6 +23,7 @@ Usage: ./run.sh <command> [args…]
 
 Long jobs: prefer tmux, e.g.
   tmux new-session -d -s sft './run.sh sft'
+  # Handoffs: after_sft: true in configs/sft.yaml (or AFTER_SFT=1). Never wait on tmux death.
 
 Trackio: ./run.sh sft|sweep auto-opens http://127.0.0.1:7860/?project=… (tmux session trackio).
 Skip with SKIP_TRACKIO_DASH=1. Seeds: configs/*.yaml seed: 42 (SFT also sets data_seed).

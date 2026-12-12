@@ -1,6 +1,6 @@
 """Shared helpers used across SFT / GRPO / sweep / eval.
 
-Logging / Trackio / metrics live in ``common.logging`` (see also ``scripts/logging/``).
+Logging / Trackio / metrics: ``common.logging``.
 """
 
 from common.logging import (
