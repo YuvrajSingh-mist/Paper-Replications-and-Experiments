@@ -1,12 +1,12 @@
 .venv/
-.python-version
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
 .DS_Store
 outputs/
+.data/
+public_dataset/
 *.egg-info/
 dist/
 build/
