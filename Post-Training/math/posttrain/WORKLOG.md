@@ -26,44 +26,48 @@
 
 `K` = few-shot demos **in the SFT train prompt**. `EVAL_K` = few-shot demos **at lm-eval time**. They are independent (usually equal for the k-shot FT arms).
 
+**full-FT vs LoRA:** anything with `full` in the local/tmux/dataset path (or model id `mathy-sft` / `mathy-sft-k{K}` **without** `-lora`) is **full-parameter fine-tune**. LoRA is always explicit: `mathy-sft-lora`, `sft/lora/`, `sft-lora-*`.
+
 ### Local paths
 
 | Pattern | Meaning |
 | --- | --- |
-| `outputs/sft-gsm8k-full-k{K}/` | Full-FT run for train-k=`K` |
+| `outputs/sft-gsm8k-full-k{K}/` | **full-FT** run for train-k=`K` (`full` = all weights) |
 | `…/checkpoint-{step}` | Mid-run ckpt (**local only** — not uploaded to Hub) |
-| `…/final/` | Best / end weights written by Trainer |
-| `outputs/optuna/sft-gsm8k-lr-k{K}/` | Optuna LR study for that train-k |
-| `outputs/lm_eval/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | Post-FT GSM8K sweep (seeds 7/42/1234) |
+| `…/final/` | Best / end weights written by Trainer → what we push to the model repo |
+| `outputs/optuna/sft-gsm8k-lr-k{K}/` | Optuna LR study for that train-k (full-FT search) |
+| `outputs/lm_eval/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | Post–full-FT GSM8K sweep (seeds 7/42/1234) |
 
 ### tmux session names
 
 | Pattern | Meaning |
 | --- | --- |
-| `sft-optuna-k{K}` | Optuna sweep |
-| `sft-full-k{K}` | Full-FT train |
-| `eval-sft-full-k{K}-k{EVAL_K}` | lm-eval after that FT — **first** `k` = train-k, **second** = eval-k (e.g. `eval-sft-full-k3-k3`) |
+| `sft-optuna-k{K}` | Optuna sweep (full-FT HPs) |
+| `sft-full-k{K}` | **full-FT** train |
+| `eval-sft-full-k{K}-k{EVAL_K}` | lm-eval after that **full-FT** — **first** `k` = train-k, **second** = eval-k (e.g. `eval-sft-full-k3-k3`) |
 
 ### Hugging Face — **models** (weights)
 
 Only `final/` is pushed (best checkpoint). Mid-run `checkpoint-*` stay on disk.
 
-| Repo | What |
-| --- | --- |
-| [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) | Round-1 full-FT **k=0** |
-| [`mathy-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-sft-k3) | Full-FT with **train-k=`K`** (e.g. `mathy-sft-k3`, `mathy-sft-k1`) |
-| [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) | LoRA SFT |
-| `mathy-grpo` / `mathy-grpo-lora` | Planned GRPO |
+| Repo | Kind | What |
+| --- | --- | --- |
+| [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) | **full-FT** | Round-1 **k=0** |
+| [`mathy-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-sft-k3) | **full-FT** | train-k=`K` (e.g. `mathy-sft-k3`, `mathy-sft-k1`) |
+| [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) | **LoRA** | adapter SFT (not full-FT) |
+| `mathy-grpo` / `mathy-grpo-lora` | planned | full-FT / LoRA GRPO |
+
+Collection notes on Hub also say **full-FT** vs **LoRA** explicitly: [`Mathy` collection](https://huggingface.co/collections/YuvrajSingh9886/mathy-6b1ffb436ee1c7bb16e4cfb1).
 
 ### Hugging Face — **dataset** [`Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (logs / eval / Trackio)
 
 | Path | What |
 | --- | --- |
-| `sft/full/` | Round-1 k=0 train logs |
-| `sft/full-k{K}/` | k-shot FT logs + recipe + eval summary |
+| `sft/full/` | Round-1 **full-FT** k=0 train logs |
+| `sft/full-k{K}/` | **full-FT** k-shot logs + recipe + eval summary |
 | `sft/lora/` | LoRA train logs |
-| `optuna/sft-gsm8k-lr-k{K}/` | Per-k Optuna study |
-| `lm_eval/runs/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | Full eval tree |
+| `optuna/sft-gsm8k-lr-k{K}/` | Per-k Optuna (full-FT LR) |
+| `lm_eval/runs/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | full-FT eval tree |
 | `trackio/mathy-sft/` | Trackio DB + PNG charts |
 
 ---
@@ -891,4 +895,5 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-14 | Launch **k=1 Optuna** mini1: unpack, max=1024, **bs=2** (`sft-optuna-k1` + `chain-ft-k1`). Smoke: pack OOM; unpack bs=4 OOM; unpack bs=2 OK. |
 | 2026-12-13 | Chain writes per-k train YAML under `outputs/handoff/sft_kN_train.yaml` (not shared `configs/sft.yaml`) so rsync can’t clobber parallel Minis. |
 | 2026-12-14 | Documented **Naming conventions**: tmux `eval-sft-full-k{K}-k{EVAL_K}`; HF models `mathy-sft-k{K}` (`final/` only); dataset `sft/full-k{K}/` + `lm_eval/runs/…`. Mid-run `checkpoint-*` stay local. |
+| 2026-12-14 | Naming: spell **full-FT** vs **LoRA** everywhere (`full` in paths / `mathy-sft[-kK]` = full-FT; `-lora` = LoRA). Collection item notes + model cards updated. |
 
