@@ -1,5 +1,6 @@
 # Single-turn GRPO on TermDraw (assertion reward, no tool loop).
-model_name: outputs/sft-termdraw-smollm2-360m/final
+# Direct from base Instruct — no SFT warm-start.
+model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/grpo-termdraw-smollm2-360m
 seed: 42
 categories: null
