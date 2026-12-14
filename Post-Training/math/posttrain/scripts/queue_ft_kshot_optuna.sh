@@ -23,7 +23,7 @@ WAIT_LORA="${WAIT_LORA:-0}"
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 MAX_LENGTH_FILE="${MAX_LENGTH_FILE:-${FLAG_DIR}/ft_k${K}_max_length}"
 STUDY_NAME="${STUDY_NAME:-sft-gsm8k-lr-bs1-bf16-sub2k-k${K}-seed${FEWSHOT_SEED}}"
-OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/optuna/sft-gsm8k-lr-k${K}}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/optuna/sft-full-k${K}}"
 TMUX_NAME="${TMUX_NAME:-sft-optuna-k${K}}"
 mkdir -p "$FLAG_DIR" outputs/optuna
 
@@ -60,7 +60,7 @@ p = Path("configs/sft_optuna.yaml")
 cfg = yaml.safe_load(p.read_text())
 cfg.setdefault("study", {})
 cfg["study"]["name"] = "${STUDY_NAME}"
-cfg["study"]["storage"] = "outputs/optuna/sft-gsm8k-lr-k${K}.db"
+cfg["study"]["storage"] = "outputs/optuna/sft-full-k${K}.db"
 cfg.setdefault("trial", {})
 cfg["trial"]["output_root"] = "${OUTPUT_ROOT}"
 cfg["trial"]["data_overrides"] = {

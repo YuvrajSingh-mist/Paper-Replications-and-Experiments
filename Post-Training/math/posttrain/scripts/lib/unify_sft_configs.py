@@ -136,8 +136,8 @@ def patch_after_sft(*, dry_run: bool) -> None:
         'LORA_SWEEP_FLAGS="${LORA_SWEEP_FLAGS:---lora --study-tag lora}"',
     )
     text = text.replace(
-        "(CONFIG='${LORA_CONFIG}' ./run.sh sweep 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \\",
-        "(CONFIG='${LORA_CONFIG}' ./run.sh sweep ${LORA_SWEEP_FLAGS} 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \\",
+        "(CONFIG='${LORA_CONFIG}' ./run.sh sweep 2>&1 | tee outputs/optuna/sft-lora-k0-console.log); \\",
+        "(CONFIG='${LORA_CONFIG}' ./run.sh sweep ${LORA_SWEEP_FLAGS} 2>&1 | tee outputs/optuna/sft-lora-k0-console.log); \\",
     )
     path.write_text(text)
     print(f"patched {path}")

@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Final Hub upload for one FT/LoRA arm (always run at end of chain unless wiped).
+#
+#   KIND=full K=3 EVAL_K=3 bash scripts/lib/hub/upload_arm.sh
+#   KIND=lora K=0 EVAL_K=0 bash scripts/lib/hub/upload_arm.sh
+#
+# Uploads: Trainer final/ → model repo; logs + recipe + optuna + lm_eval + Trackio → Mathy dataset.
+# Mid-run checkpoint-* stay local (not uploaded).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+cd "$ROOT"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+
+KIND="${KIND:?set KIND=full|lora}"
+K="${K:-0}"
+EVAL_K="${EVAL_K:-$K}"
+FEWSHOT_SEED="${FEWSHOT_SEED:-7}"
+HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"
+COLL="${COLL:-YuvrajSingh9886/mathy-6b1ffb436ee1c7bb16e4cfb1}"
+FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
+
+# Dataset paths always include explicit -k{K} (including k0). Model ids keep legacy
+# mathy-sft / mathy-sft-lora aliases for k=0.
+if [[ "$KIND" == "full" ]]; then
+  DATA_PREFIX="sft/full-k${K}"
+  HUB_OPTUNA_PREFIX="optuna/sft-full-k${K}"
+  if [[ "$K" == "0" ]]; then
+    SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft}"
+    EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds}"
+    TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft}"
+    OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-full-k0}"
+  else
+    SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full-k${K}}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-k${K}}"
+    EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-full-k${K}-gsm8k-k${EVAL_K}-3seeds}"
+    TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft mathy-sft-optuna}"
+    OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-full-k${K}}"
+  fi
+  SUMMARY_JSON="${SUMMARY_JSON:-${FLAG_DIR}/ft_k${K}_eval_k${EVAL_K}_summary.json}"
+  RECIPE_JSON="${RECIPE_JSON:-${FLAG_DIR}/ft_k${K}_sft_recipe.json}"
+  BEST_JSON="${BEST_JSON:-${FLAG_DIR}/ft_k${K}_optuna_best.json}"
+  DONE_FLAG="${DONE_FLAG:-${FLAG_DIR}/ft_k${K}_hub_upload_done}"
+elif [[ "$KIND" == "lora" ]]; then
+  DATA_PREFIX="sft/lora-k${K}"
+  HUB_OPTUNA_PREFIX="optuna/sft-lora-k${K}"
+  if [[ "$K" == "0" ]]; then
+    SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-lora}"
+    EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-lora-gsm8k-k0-3seeds}"
+    # also accept legacy local name
+    [[ -d "$EVAL_OUT" ]] || EVAL_OUT="outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds"
+    TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft-lora mathy-sft-lora-optuna}"
+    OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-lora-k0}"
+  else
+    SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full-k${K}}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-lora-k${K}}"
+    EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-lora-k${K}-gsm8k-k${EVAL_K}-3seeds}"
+    TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft-lora mathy-sft-optuna mathy-sft-lora-optuna}"
+    OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-lora-k${K}}"
+  fi
+  SUMMARY_JSON="${SUMMARY_JSON:-${FLAG_DIR}/lora_k${K}_eval_k${EVAL_K}_summary.json}"
+  RECIPE_JSON="${RECIPE_JSON:-${FLAG_DIR}/lora_k${K}_sft_recipe.json}"
+  BEST_JSON="${BEST_JSON:-${FLAG_DIR}/lora_k${K}_optuna_best.json}"
+  DONE_FLAG="${DONE_FLAG:-${FLAG_DIR}/lora_k${K}_hub_upload_done}"
+else
+  echo "KIND must be full|lora" >&2
+  exit 2
+fi
+
+ts(){ date '+%Y-%m-%dT%H:%M:%S%z'; }
+mkdir -p "$FLAG_DIR" "$SFT_OUT"
+
+if [[ -f "$DONE_FLAG" && "${FORCE_HUB_UPLOAD:-0}" != "1" ]]; then
+  echo "[$(ts)] already uploaded ($DONE_FLAG) — set FORCE_HUB_UPLOAD=1 to redo"
+  exit 0
+fi
+
+FINAL="${SFT_OUT}/final"
+if [[ ! -f "${FINAL}/config.json" && ! -f "${FINAL}/adapter_config.json" ]]; then
+  echo "[$(ts)] missing ${FINAL} — abort upload" >&2
+  exit 1
+fi
+
+echo "[$(ts)] Hub upload KIND=${KIND} K=${K} EVAL_K=${EVAL_K}"
+echo "  model=${HUB_MODEL}"
+echo "  data=${HUB_DATA}/${DATA_PREFIX}"
+echo "  eval=${EVAL_OUT}"
+echo "  optuna_local=${OPTUNA_DIR} → hub ${HUB_OPTUNA_PREFIX}"
+
+export KIND K EVAL_K HUB_MODEL HUB_DATA DATA_PREFIX SFT_OUT EVAL_OUT \
+  SUMMARY_JSON RECIPE_JSON BEST_JSON OPTUNA_DIR HUB_OPTUNA_PREFIX COLL FINAL
+
+uv run python - <<'PY'
+from pathlib import Path
+import os
+from huggingface_hub import HfApi, create_repo
+
+api = HfApi()
+kind = os.environ["KIND"]
+k = os.environ["K"]
+eval_k = os.environ["EVAL_K"]
+model_repo = os.environ["HUB_MODEL"]
+data_repo = os.environ["HUB_DATA"]
+prefix = os.environ["DATA_PREFIX"]
+out = Path(os.environ["SFT_OUT"])
+final = Path(os.environ["FINAL"])
+coll = os.environ["COLL"]
+
+create_repo(model_repo, repo_type="model", exist_ok=True, private=False)
+tag_k = f"k{k}" if k != "0" else "k0"
+kind_tag = "lora" if kind == "lora" else "full-ft"
+card = f"""---
+license: apache-2.0
+base_model: HuggingFaceTB/SmolLM2-360M-Instruct
+tags: [mathy, gsm8k, sft, smollm2, {kind_tag}, {tag_k}]
+---
+# Mathy SFT — {"LoRA" if kind == "lora" else "full-FT"} (train-k={k})
+
+Trainer `final/` only (no mid-run checkpoints).
+Eval: GSM8K test × 3 seeds at eval-k={eval_k}.
+Dataset artifacts: `{data_repo}/{prefix}/`
+"""
+(final / "README.md").write_text(card)
+api.upload_folder(
+    folder_path=str(final),
+    repo_id=model_repo,
+    repo_type="model",
+    commit_message=f"{model_repo} final/ (train-k={k})",
+)
+print(f"model → https://huggingface.co/{model_repo}")
+
+create_repo(data_repo, repo_type="dataset", exist_ok=True, private=False)
+(out / "_hub_readme.md").write_text(
+    f"# {prefix}\n\nmodel `{model_repo}` · train-k={k} · eval-k={eval_k}\n"
+)
+api.upload_file(
+    path_or_fileobj=str(out / "_hub_readme.md"),
+    path_in_repo=f"{prefix}/README.md",
+    repo_id=data_repo,
+    repo_type="dataset",
+    commit_message=f"{prefix}/README",
+)
+
+for name in (
+    "metrics.jsonl",
+    "train.log",
+    "train_console.log",
+    "run_snapshot.json",
+    "final_metrics.json",
+):
+    p = out / name
+    if p.exists():
+        api.upload_file(
+            path_or_fileobj=str(p),
+            path_in_repo=f"{prefix}/{name}",
+            repo_id=data_repo,
+            repo_type="dataset",
+            commit_message=f"{prefix}/{name}",
+        )
+
+for src, dst in [
+    (os.environ["RECIPE_JSON"], f"{prefix}/sft_recipe.json"),
+    (os.environ["BEST_JSON"], f"{prefix}/optuna_best.json"),
+    (os.environ["SUMMARY_JSON"], f"{prefix}/eval_summary.json"),
+]:
+    p = Path(src)
+    if p.exists():
+        api.upload_file(
+            path_or_fileobj=str(p),
+            path_in_repo=dst,
+            repo_id=data_repo,
+            repo_type="dataset",
+            commit_message=dst,
+        )
+
+opt = Path(os.environ["OPTUNA_DIR"])
+hub_opt = os.environ.get("HUB_OPTUNA_PREFIX") or f"optuna/sft-{kind}-k{k}"
+if opt.is_dir():
+    api.upload_folder(
+        folder_path=str(opt),
+        path_in_repo=hub_opt,
+        repo_id=data_repo,
+        repo_type="dataset",
+        commit_message=hub_opt,
+        ignore_patterns=["**/checkpoint-*", "**/*.pt", "**/*.safetensors", "**/runs/**"],
+    )
+
+try:
+    api.add_collection_item(coll, model_repo, "model", exists_ok=True)
+except Exception as e:
+    print("collection:", e)
+print(f"artifacts → https://huggingface.co/datasets/{data_repo}/tree/main/{prefix}")
+PY
+
+# lm_eval tree
+if [[ -d "$EVAL_OUT" ]]; then
+  echo "[$(ts)] uploading lm_eval ${EVAL_OUT}"
+  uv run python -c "
+from eval.artifacts import push_single_run
+print(push_single_run('${EVAL_OUT}', repo_id='${HUB_DATA}'))
+" || true
+fi
+
+# Trackio export (from local cache — already merged from mini2 on mini1)
+echo "[$(ts)] uploading Trackio projects: ${TRACKIO_PROJECTS}"
+PROJECTS="${TRACKIO_PROJECTS}" OUT_ROOT="outputs/trackio-export-${KIND}-k${K}" \
+  bash scripts/hub.sh trackio || true
+
+date -u +'%Y-%m-%dT%H:%M:%SZ' >"$DONE_FLAG"
+echo "[$(ts)] Hub upload DONE → ${DONE_FLAG}"

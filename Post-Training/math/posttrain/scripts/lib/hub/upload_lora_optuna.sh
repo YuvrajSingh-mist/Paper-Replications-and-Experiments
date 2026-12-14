@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
-# Push LoRA Optuna Round-1 artifacts into Mathy/optuna/sft-lora-hpo/
+# Push LoRA Optuna k=0 → Mathy/optuna/sft-lora-k0/
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
+KIND=lora K=0 bash scripts/lib/hub/upload_arm.sh 2>/dev/null || true
+# Always push the Optuna study folder + db even if final/ missing
 uv run python - <<'PY'
 from pathlib import Path
-from huggingface_hub import HfApi, create_repo
-
+from huggingface_hub import HfApi
 api = HfApi()
 repo = "YuvrajSingh9886/Mathy"
-create_repo(repo, repo_type="dataset", exist_ok=True)
 root = Path("outputs/optuna")
-folder = root / "sft-lora-hpo"
-if not folder.is_dir():
-    raise SystemExit(f"missing {folder}")
+folder = root / "sft-lora-k0"
+assert folder.is_dir(), folder
 api.upload_folder(
     folder_path=str(folder),
-    path_in_repo="optuna/sft-lora-hpo",
+    path_in_repo="optuna/sft-lora-k0",
     repo_id=repo,
     repo_type="dataset",
-    commit_message="LoRA Optuna Round-1 (lr, r, alpha)",
+    commit_message="optuna/sft-lora-k0 (trials)",
+    ignore_patterns=["**/checkpoint-*", "**/*.pt", "**/*.safetensors"],
 )
-db = root / "sft-lora-hpo.db"
-if db.exists():
-    api.upload_file(
-        path_or_fileobj=str(db),
-        path_in_repo="optuna/sft-lora-hpo.db",
-        repo_id=repo,
-        repo_type="dataset",
-        commit_message="optuna/sft-lora-hpo.db",
-    )
-print(f"https://huggingface.co/datasets/{repo}/tree/main/optuna/sft-lora-hpo")
+for name in ("sft-lora-k0.db", "sft-lora-k0-console.log"):
+    p = root / name
+    if p.is_file():
+        api.upload_file(
+            path_or_fileobj=str(p),
+            path_in_repo=f"optuna/{name}",
+            repo_id=repo,
+            repo_type="dataset",
+            commit_message=f"optuna/{name}",
+        )
+print(f"https://huggingface.co/datasets/{repo}/tree/main/optuna/sft-lora-k0")
 PY

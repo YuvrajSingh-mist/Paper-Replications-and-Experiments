@@ -74,18 +74,18 @@ for name in ("metrics.jsonl", "train.log", "run_snapshot.json", "README.md"):
     if p.exists():
         api.upload_file(
             path_or_fileobj=str(p),
-            path_in_repo=f"sft/full/{name}",
+            path_in_repo=f"sft/full-k0/{name}",
             repo_id=data_repo,
             repo_type="dataset",
-            commit_message=f"sft/full/{name}",
+            commit_message=f"sft/full-k0/{name}",
         )
-print(f"artifacts → https://huggingface.co/datasets/{data_repo}/tree/main/sft/full")
+print(f"artifacts → https://huggingface.co/datasets/{data_repo}/tree/main/sft/full-k0")
 PY
 
 tmux kill-session -t sft-lora-optuna 2>/dev/null || true
 tmux new-session -d -s sft-lora-optuna "cd '${ROOT}' && \
   mkdir -p outputs/optuna && \
-  (CONFIG='${LORA_CONFIG}' ./run.sh sweep ${LORA_SWEEP_FLAGS} 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \
+  (CONFIG='${LORA_CONFIG}' ./run.sh sweep ${LORA_SWEEP_FLAGS} 2>&1 | tee outputs/optuna/sft-lora-k0-console.log); \
   EC=\${PIPESTATUS[0]}; \
   if [ \$EC -eq 0 ]; then \
     if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna done' 'Uploading…'; \

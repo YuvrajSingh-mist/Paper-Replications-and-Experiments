@@ -9,7 +9,7 @@ K="${K:-3}"
 FEWSHOT_SEED="${FEWSHOT_SEED:-7}"
 MAX_LENGTH="${MAX_LENGTH:-2048}"
 STUDY_NAME="${STUDY_NAME:-sft-gsm8k-lr-bs1-bf16-sub2k-k${K}-seed${FEWSHOT_SEED}}"
-OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/optuna/sft-gsm8k-lr-k${K}}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/optuna/sft-full-k${K}}"
 TMUX_NAME="${TMUX_NAME:-sft-optuna-k${K}}"
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 REMOTE_ROOT='Data/Paper-Replications-and-Experiments/Post-Training/math/posttrain'
@@ -30,7 +30,7 @@ p = Path("configs/sft_optuna.yaml")
 cfg = yaml.safe_load(p.read_text())
 cfg.setdefault("study", {})
 cfg["study"]["name"] = "${STUDY_NAME}"
-cfg["study"]["storage"] = "outputs/optuna/sft-gsm8k-lr-k${K}.db"
+cfg["study"]["storage"] = "outputs/optuna/sft-full-k${K}.db"
 cfg.setdefault("trial", {})
 cfg["trial"]["output_root"] = "${OUTPUT_ROOT}"
 cfg["trial"]["data_overrides"] = {

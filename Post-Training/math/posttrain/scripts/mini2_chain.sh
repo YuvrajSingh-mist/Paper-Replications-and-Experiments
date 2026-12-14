@@ -13,7 +13,7 @@ FEWSHOT_SEED="${FEWSHOT_SEED:-7}"
 MAX_LENGTH="${MAX_LENGTH:?set MAX_LENGTH (e.g. 2048)}"
 EVAL_K="${EVAL_K:-$K}"
 STAGE="${STAGE:-all}"
-OPTUNA_OUT="${OPTUNA_OUT:-outputs/optuna/sft-gsm8k-lr-k${K}}"
+OPTUNA_OUT="${OPTUNA_OUT:-outputs/optuna/sft-full-k${K}}"
 BEST_JSON="${BEST_JSON:-${OPTUNA_OUT}/best.json}"
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 SFT_CONFIG_BASE="${SFT_CONFIG_BASE:-configs/sft.yaml}"
@@ -42,6 +42,8 @@ run_eval_stage() {
     fi
     sleep 120
   done
+  # Same pipeline as k=0: final/ must be best eval_loss ckpt (guards crash-recovery YAML forks).
+  uv run python scripts/lib/ensure_best_final.py "${SFT_OUT}" || true
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/ft_k${K}_sft_done"
   echo "[$(ts)] final/ ready — launching k=${EVAL_K} full-test lm_eval"
 
@@ -121,12 +123,40 @@ out = {
     "strict_per_seed": dict(zip(seeds, strict)),
     "flex_per_seed": dict(zip(seeds, flex)),
     "eval_root": str(root),
+    "kind": "full",
 }
 Path("${SUMMARY_JSON}").write_text(json.dumps(out, indent=2) + "\n")
 print(json.dumps(out, indent=2))
 PY
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/ft_k${K}_eval_k${EVAL_K}_done"
-  echo "[$(ts)] mini2_chain eval: done — final GSM8K k=${EVAL_K} ready for mini1 WORKLOG"
+
+  # Push answers + summary to mini1 (WORKLOG source of truth) and refresh H2H + tags.
+  MINI1_HOST="${MINI1_HOST:-mini1}"
+  MINI1_ROOT="${MINI1_ROOT:-$HOME/Data/Paper-Replications-and-Experiments/Post-Training/math/posttrain}"
+  # On mini1 itself, MINI1_ROOT is local; on mini2, rsync then ssh.
+  # Push to mini1 when this host is not the WORKLOG machine (mini1 / Mac-mini).
+  _hn="$(hostname -s 2>/dev/null || hostname)"
+  if [[ "${FORCE_PUSH_MINI1:-0}" == "1" || "${_hn}" == *mini2* || "${_hn}" == macmini2* ]]; then
+    echo "[$(ts)] syncing eval → ${MINI1_HOST} WORKLOG …"
+    rsync -az "${EVAL_OUT}/" "${MINI1_HOST}:${MINI1_ROOT}/${EVAL_OUT}/" || true
+    scp -q "${SUMMARY_JSON}" "${MINI1_HOST}:${MINI1_ROOT}/${SUMMARY_JSON}" || true
+    ssh "${MINI1_HOST}" "cd '${MINI1_ROOT}' && \
+      uv run python scripts/sync_worklog.py final-eval --summary '${SUMMARY_JSON}' && \
+      uv run python scripts/sync_worklog.py h2h --skip-compare" \
+      || echo "[$(ts)] WARN: mini1 WORKLOG sync failed" >&2
+  else
+    uv run python scripts/sync_worklog.py final-eval --summary "${SUMMARY_JSON}" || true
+    uv run python scripts/sync_worklog.py h2h --skip-compare || true
+  fi
+
+  # Always upload final/ + logs + eval + optuna + Trackio (no mid-run checkpoint-*).
+  echo "[$(ts)] Hub upload full-FT k=${K} …"
+  KIND=full K="${K}" EVAL_K="${EVAL_K}" FEWSHOT_SEED="${FEWSHOT_SEED}" \
+  SFT_OUT="${SFT_OUT}" EVAL_OUT="${EVAL_OUT}" FLAG_DIR="${FLAG_DIR}" \
+  SUMMARY_JSON="${SUMMARY_JSON}" \
+    bash scripts/lib/hub/upload_arm.sh \
+    || echo "[$(ts)] WARN: Hub upload failed — will not wipe; re-run upload_arm.sh" >&2
+  echo "[$(ts)] mini2_chain eval: done — H2H + tags + Hub"
 }
 
 if [[ "$STAGE" == "eval" ]]; then

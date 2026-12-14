@@ -123,6 +123,38 @@ def proper_tags(root: Path, k: int) -> str:
     return _proper_from_answers(root, k) or "—"
 
 
+def _discover_kshot_evals(lm_eval_root: Path) -> list[tuple[str, Path, int, str]]:
+    """Find finished k-shot FT/LoRA eval dirs with answers.
+
+    Returns (label, root, eval_k, kind) sorted by kind then k.
+    kind is 'full' or 'lora'.
+    """
+    found: list[tuple[str, Path, int, str]] = []
+    if not lm_eval_root.is_dir():
+        return found
+    for d in sorted(lm_eval_root.iterdir()):
+        if not d.is_dir():
+            continue
+        m = re.match(
+            r"mathy-sft-(full|lora)-k(\d+)-gsm8k-k(\d+)-3seeds$",
+            d.name,
+        )
+        if not m:
+            continue
+        kind, train_k, eval_k = m.group(1), int(m.group(2)), int(m.group(3))
+        if not list(d.rglob("answers_gsm8k.json")):
+            continue
+        label = (
+            f"**full-FT k={train_k}**"
+            if kind == "full"
+            else f"**LoRA k={train_k}**"
+        )
+        if train_k != eval_k:
+            label += f" (eval@{eval_k})"
+        found.append((label, d, eval_k, kind))
+    return found
+
+
 def _upsert(worklog: Path, begin: str, end: str, block: str, anchors: list[str]) -> None:
     text = worklog.read_text()
     if begin in text and end in text:
@@ -152,15 +184,20 @@ def _upsert(worklog: Path, begin: str, end: str, block: str, anchors: list[str])
 
 def cmd_h2h(args: argparse.Namespace) -> None:
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
-    # FT rows = k=0 only. Base keeps k=0/3/5 anchors. No FT k>0 scores.
-    plan = [
-        ("Base Instruct", MODELS[0], 0, False),
-        ("Base Instruct", MODELS[0], 3, False),
-        ("Base Instruct", MODELS[0], 5, False),
-        ("**SFT full-FT @512** (`final/`)", MODELS[1], 0, True),
-        ("**SFT LoRA @512** (`final/`)", MODELS[2], 0, True),
-        ("GRPO full-FT", MODELS[3], 0, False),
-        ("GRPO LoRA", MODELS[4], 0, False),
+    # Fixed anchors + Round-1 @512, then any discovered k-shot FT/LoRA evals.
+    # (label, root, eval_k, emphasize)
+    plan: list[tuple[str, Path, int, bool]] = [
+        ("Base Instruct", Path(MODELS[0]["root"]), 0, False),
+        ("Base Instruct", Path(MODELS[0]["root"]), 3, False),
+        ("Base Instruct", Path(MODELS[0]["root"]), 5, False),
+        ("**SFT full-FT @512** (`final/`)", Path(MODELS[1]["root"]), 0, True),
+        ("**SFT LoRA @512** (`final/`)", Path(MODELS[2]["root"]), 0, True),
+    ]
+    for label, root, eval_k, _kind in _discover_kshot_evals(Path("outputs/lm_eval")):
+        plan.append((label, root, eval_k, True))
+    plan += [
+        ("GRPO full-FT", Path(MODELS[3]["root"]), 0, False),
+        ("GRPO LoRA", Path(MODELS[4]["root"]), 0, False),
     ]
     lines = [
         H2H_BEGIN,
@@ -170,15 +207,15 @@ def cmd_h2h(args: argparse.Namespace) -> None:
         "| Model | k | strict mean±std | flex mean±std | proper tags % |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
-    for label, meta, k, emphasize in plan:
-        data = collect_model(Path(meta["root"]))
+    for label, root, k, emphasize in plan:
+        data = collect_model(root)
         s_vals = [data.get(k, {}).get("strict", {})[s] for s in seeds if s in data.get(k, {}).get("strict", {})]
         f_vals = [data.get(k, {}).get("flex", {})[s] for s in seeds if s in data.get(k, {}).get("flex", {})]
         if not s_vals:
             lines.append(f"| {label} | {k} | — | — | — |")
             continue
         s, f = _mean_std(s_vals), _mean_std(f_vals)
-        fmt = proper_tags(Path(meta["root"]), k)
+        fmt = proper_tags(root, k)
         k_cell = f"**{k}**" if (emphasize or k == 5) else str(k)
         if emphasize:
             lines.append(f"| {label} | {k_cell} | **{s}** | **{f}** | **{fmt}** |")
@@ -187,24 +224,30 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     lines += ["", f"_Auto-synced from verified `results_*.json` · seeds {seeds}_", "", H2H_END]
     block = "\n".join(lines)
 
-    # Separate tag-format table for fine-tuned models (plus base anchors for compare).
-    # Columns grow as new FT evals land (GRPO, k-shot FT, …).
-    tag_cols = [
-        ("Base k=0", MODELS[0], 0),
-        ("Base k=5", MODELS[0], 5),
-        ("SFT-full @512 k=0", MODELS[1], 0),
-        ("LoRA @512 k=0", MODELS[2], 0),
-        ("GRPO-full k=0", MODELS[3], 0),
-        ("GRPO-LoRA k=0", MODELS[4], 0),
+    # Tag-format table: base anchors + every FT/LoRA column that has answers.
+    # Columns grow automatically when new eval dirs land under outputs/lm_eval/.
+    tag_cols: list[tuple[str, Path, int]] = [
+        ("Base k=0", Path(MODELS[0]["root"]), 0),
+        ("Base k=5", Path(MODELS[0]["root"]), 5),
+        ("full-FT @512 k=0", Path(MODELS[1]["root"]), 0),
+        ("LoRA @512 k=0", Path(MODELS[2]["root"]), 0),
     ]
-    col_rates = [(lab, _format_rates_by_key(Path(meta["root"]), k)) for lab, meta, k in tag_cols]
+    for label, root, eval_k, kind in _discover_kshot_evals(Path("outputs/lm_eval")):
+        short = label.replace("**", "")
+        tag_cols.append((short, root, eval_k))
+    tag_cols += [
+        ("GRPO-full k=0", Path(MODELS[3]["root"]), 0),
+        ("GRPO-LoRA k=0", Path(MODELS[4]["root"]), 0),
+    ]
+    col_rates = [(lab, _format_rates_by_key(root, k)) for lab, root, k in tag_cols]
     tag_lines = [
         FT_TAGS_BEGIN,
         "",
-        "### Trace format — fine-tuned vs base anchors (structure floor)",
+        "### Trace format — fine-tuned vs base anchors",
         "",
-        "All FT columns are **k=0** (no demos) unless noted. Base k=5 is the few-shot anchor. "
-        "New FT runs (k-shot FT, GRPO, …) get a column here when their `answers_gsm8k.json` exist.",
+        "One column per finished eval with `answers_gsm8k.json`. "
+        "Round-1 FT/LoRA use **k=0** (structure floor); k-shot arms use their eval-k. "
+        "Refreshed by `uv run python scripts/sync_worklog.py h2h` after every FT/LoRA eval.",
         "",
         "| Pattern | " + " | ".join(lab for lab, _ in col_rates) + " |",
         "| --- | " + " | ".join("---:" for _ in col_rates) + " |",
@@ -290,23 +333,29 @@ def cmd_optuna(args: argparse.Namespace) -> None:
 def cmd_final_eval(args: argparse.Namespace) -> None:
     summary = json.loads(args.summary.read_text())
     ml = int(summary.get("max_length") or 0)
-    k = int(summary["k"])
+    train_k = int(summary.get("train_num_fewshot") or summary.get("k") or 0)
+    eval_k = int(summary.get("eval_k") or summary.get("k") or train_k)
+    kind = str(summary.get("kind") or "full")
     if not ml:
         m = re.search(r"max(\d+)", f"{summary.get('eval_root', '')}{summary.get('model', '')}")
         ml = int(m.group(1)) if m else 0
-    begin, end = f"<!-- AUTO:MAX{ml}_K{k}_EVAL -->", f"<!-- /AUTO:MAX{ml}_K{k}_EVAL -->"
+    begin = f"<!-- AUTO:FT_{kind.upper()}_K{train_k}_EVAL{eval_k} -->"
+    end = f"<!-- /AUTO:FT_{kind.upper()}_K{train_k}_EVAL{eval_k} -->"
     seeds = summary.get("seeds", [7, 42, 1234])
+    title_kind = "LoRA" if kind == "lora" else "full-FT"
     block = "\n".join(
         [
             begin,
             "",
-            f"### Final score — SFT full-FT `max{ml}` · GSM8K test · **k={k}** × {len(seeds)} seeds",
+            f"### Final score — SFT {title_kind} train-k={train_k} · GSM8K test · **eval-k={eval_k}** × {len(seeds)} seeds",
             "",
             "| Field | Value |",
             "| --- | --- |",
-            f"| Model | `{summary.get('model', f'outputs/sft-gsm8k-full-max{ml}/final')}` |",
-            f"| Test set | full GSM8K test **n={summary.get('n_test', 1319)}** (lm_eval) |",
-            f"| Shots | **k={k}** |",
+            f"| Model | `{summary.get('model')}` |",
+            f"| Test set | full GSM8K test **n={summary.get('n_test', 1319)}** |",
+            f"| Train few-shot | **k={train_k}** (seed {summary.get('fewshot_seed', 7)}) |",
+            f"| Eval shots | **k={eval_k}** |",
+            f"| max_length | {ml or '—'} |",
             f"| Seeds | {', '.join(str(s) for s in seeds)} |",
             "| Decode | greedy · batch=32 · max_gen=1024 |",
             f"| **strict** | **{summary['strict_mean']:.4f}±{summary.get('strict_std', 0):.4f}** |",
@@ -314,15 +363,14 @@ def cmd_final_eval(args: argparse.Namespace) -> None:
             f"| Per-seed strict | {summary.get('strict_per_seed')} |",
             f"| Per-seed flex | {summary.get('flex_per_seed')} |",
             f"| Eval root | `{summary.get('eval_root')}` |",
-            "| Machine | mini2 → synced to mini1 WORKLOG |",
             "",
-            f"_Final GSM8K performance for the max{ml} full-FT run._",
+            f"_Scores only — tag counts live in the AUTO FT tags table (`sync_worklog.py h2h`)._",
             "",
             end,
         ]
     )
-    _upsert(args.worklog, begin, end, block, [f"<!-- /AUTO:OPTUNA_MAX{ml} -->", H2H_END])
-    print(f"updated {args.worklog} from {args.summary} (final-eval)")
+    _upsert(args.worklog, begin, end, block, [H2H_END, FT_TAGS_END])
+    print(f"updated {args.worklog} from {args.summary} (final-eval {kind} k{train_k}@eval{eval_k})")
 
 
 def main() -> None:

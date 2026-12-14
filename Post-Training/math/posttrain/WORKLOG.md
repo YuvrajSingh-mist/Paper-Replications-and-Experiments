@@ -17,8 +17,8 @@
 
 | Host | Role |
 | --- | --- |
-| **mini1** (this machine / “Mini M”) | **Central:** WORKLOG + git + primary training (LoRA@512 in flight). Pulls results from mini2 into WORKLOG. |
-| **mini2** | **Experiment runner:** Optuna / delegated full-FT. Not the source of truth for docs — results get written back to mini1 WORKLOG. |
+| **mini1** (this machine / “Mini M”) | **Central:** WORKLOG + git. Currently **full-FT k=1** (+ LoRA-k1 queued after eval). |
+| **mini2** | **Experiment runner:** full-FT k=3 done; **LoRA Optuna k=3** in flight. Results → mini1 WORKLOG via chain sync. |
 
 ---
 
@@ -26,7 +26,7 @@
 
 `K` = few-shot demos **in the SFT train prompt**. `EVAL_K` = few-shot demos **at lm-eval time**. They are independent (usually equal for the k-shot FT arms).
 
-**full-FT vs LoRA:** anything with `full` in the local/tmux/dataset path (or model id `mathy-sft` / `mathy-sft-k{K}` **without** `-lora`) is **full-parameter fine-tune**. LoRA is always explicit: `mathy-sft-lora`, `sft/lora/`, `sft-lora-*`.
+**full-FT vs LoRA:** anything with `full` in the local/tmux/dataset path (or model id `mathy-sft` / `mathy-sft-k{K}` **without** `-lora`) is **full-parameter fine-tune**. LoRA is always explicit: `mathy-sft-lora`, `sft/lora-k{K}/`, `sft-lora-*`. Dataset folders always use explicit `-k0` / `-k{K}` (no bare `sft/full` or `sft/lora`).
 
 ### Local paths
 
@@ -63,9 +63,9 @@ Collection notes on Hub also say **full-FT** vs **LoRA** explicitly: [`Mathy` co
 
 | Path | What |
 | --- | --- |
-| `sft/full/` | Round-1 **full-FT** k=0 train logs |
+| `sft/full-k0/` | Round-1 **full-FT** k=0 train logs (explicit `-k0`) |
 | `sft/full-k{K}/` | **full-FT** k-shot logs + recipe + eval summary |
-| `sft/lora/` | LoRA train logs |
+| `sft/lora-k0/` | LoRA k=0 train logs (explicit `-k0`) |
 | `optuna/sft-gsm8k-lr-k{K}/` | Per-k Optuna (full-FT LR) |
 | `lm_eval/runs/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | full-FT eval tree |
 | `trackio/mathy-sft/` | Trackio DB + PNG charts |
@@ -121,7 +121,7 @@ Best: trial 3 · `lr≈1.575e-4` · `eval_loss≈0.476`. Artifacts: [`Mathy/optu
 | Result | Early-stopped @ **epoch 3** · best = **checkpoint-1966 (ep1)** · `eval_loss=0.4695` |
 | Train | `train_runtime=14199 s` (**3.94 h**) · `train_loss=0.314` · steps 5898 |
 | Eval path | ep1 0.4695 → ep2 0.4699 → ep3 0.5755 → reload best |
-| Hub | [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) · artifacts [`Mathy/sft/full`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/sft/full) |
+| Hub | [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) · artifacts [`Mathy/sft/full-k0`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/sft/full-k0) |
 | Trackio charts | [`Mathy/trackio/mathy-sft`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/trackio/mathy-sft) |
 
 ### LoRA Optuna Round-1 (done)
@@ -131,7 +131,7 @@ Best: trial 3 · `lr≈1.575e-4` · `eval_loss≈0.476`. Artifacts: [`Mathy/optu
 | Config | `configs/sft_lora_optuna.yaml` · search lr + r + α · 2k/256/1 epoch |
 | Best | trial **#2** · `eval_loss=0.4919` · **lr≈2.61e-4 · r=16 · α=128** |
 | Runner-up | #7 @ 0.4995 (`lr≈1.57e-4`, r=8, α=128) |
-| Artifacts | [`Mathy/optuna/sft-lora-hpo`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/optuna/sft-lora-hpo) · Trackio [`trackio/mathy-sft-lora-optuna`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/trackio/mathy-sft-lora-optuna) |
+| Artifacts | [`Mathy/optuna/sft-lora-k0`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/optuna/sft-lora-k0) · Trackio [`trackio/mathy-sft-lora-optuna`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/trackio/mathy-sft-lora-optuna) |
 
 **Note:** Full-data LoRA retrain with these HPs was **started then stopped** (2026-12-12 evening) — agenda pivoted to finish **prompt-only k=0** before more FT.
 ### Ablation: fused AdamW on MPS (2026-12-12)
@@ -311,7 +311,7 @@ uv run trackio show --project mathy-sft-optuna
 - [GRPO on Mac Minis](#grpo-on-mac-minis)
 - [Where this leaves us](#where-this-leaves-us)
 - [Runs referenced](#runs-referenced)
-- [Changelog](#changelog-append-only)
+- [Changelog](#changelog-milestones)
 
 ---
 
@@ -486,6 +486,7 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 | Base Instruct | **5** | 0.0882±0.0134 | 0.0917±0.0157 | 92.6±0.4% |
 | **SFT full-FT @512** (`final/`) | **0** | **0.1486±0.0000** | **0.1494±0.0000** | **96.6±0.0%** |
 | **SFT LoRA @512** (`final/`) | **0** | **0.1721±0.0000** | **0.1729±0.0000** | **96.8±0.0%** |
+| **full-FT k=3** | **3** | **0.1660±0.0020** | **0.1660±0.0020** | **99.6±0.1%** |
 | GRPO full-FT | 0 | — | — | — |
 | GRPO LoRA | 0 | — | — | — |
 
@@ -493,20 +494,44 @@ _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 
 <!-- /AUTO:GSM8K_H2H -->
 
+<!-- AUTO:FT_FULL_K3_EVAL3 -->
+
+### Final score — SFT full-FT train-k=3 · GSM8K test · **eval-k=3** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gsm8k-full-k3/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=3** (seed 7) |
+| Eval shots | **k=3** |
+| max_length | 2048 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.1660±0.0020** |
+| **flex** | **0.1660±0.0020** |
+| Per-seed strict | {'7': 0.1683093252463988, '42': 0.1652767247915087, '1234': 0.1645185746777862} |
+| Per-seed flex | {'7': 0.1683093252463988, '42': 0.1652767247915087, '1234': 0.1645185746777862} |
+| Eval root | `outputs/lm_eval/mathy-sft-full-k3-gsm8k-k3-3seeds` |
+
+_Scores only — tag counts live in the AUTO FT tags table (`sync_worklog.py h2h`)._
+
+<!-- /AUTO:FT_FULL_K3_EVAL3 -->
+
+
 <!-- AUTO:GSM8K_FT_TAGS -->
 
-### Trace format — fine-tuned vs base anchors (structure floor)
+### Trace format — fine-tuned vs base anchors
 
-All FT columns are **k=0** (no demos) unless noted. Base k=5 is the few-shot anchor. New FT runs (k-shot FT, GRPO, …) get a column here when their `answers_gsm8k.json` exist.
+One column per finished eval with `answers_gsm8k.json`. Round-1 FT/LoRA use **k=0** (structure floor); k-shot arms use their eval-k. Refreshed by `uv run python scripts/sync_worklog.py h2h` after every FT/LoRA eval.
 
-| Pattern | Base k=0 | Base k=5 | SFT-full @512 k=0 | LoRA @512 k=0 | GRPO-full k=0 | GRPO-LoRA k=0 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | 0.0±0.0% | 92.9±0.2% | 96.6±0.0% | 96.8±0.0% | — | — |
-| Both `<answer>`…`</answer>` | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | — | — |
-| Proper format (reasoning **and** answer tags) | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | — | — |
-| No tags, step-by-step prose | 99.8±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
-| Opened but never closed | 0.0±0.0% | 7.2±0.3% | 3.4±0.0% | 3.2±0.0% | — | — |
-| Closed without opening | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Pattern | Base k=0 | Base k=5 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both `<reasoning>`…`</reasoning>` | 0.0±0.0% | 92.9±0.2% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
+| Both `<answer>`…`</answer>` | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
+| Proper format (reasoning **and** answer tags) | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
+| No tags, step-by-step prose | 99.8±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Opened but never closed | 0.0±0.0% | 7.2±0.3% | 3.4±0.0% | 3.2±0.0% | 0.4±0.1% | — | — |
+| Closed without opening | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 
@@ -534,15 +559,7 @@ _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 | 1234 | 0.1494 | 0.1486 |
 | **mean±std** | **0.1494±0.0000** | **0.1486±0.0000** |
 
-**Trace format (%; identical across seeds, n=1319)**
-
-| Pattern | k=0 |
-| --- | ---: |
-| Both `<reasoning>`…`</reasoning>` | 96.6% |
-| Both `<answer>`…`</answer>` | 96.6% |
-| Proper format (reasoning **and** answer tags) | 96.6% |
-| No tags, step-by-step prose | 0.0% |
-| Opened but never closed | 3.4% |
+_Tag counts → AUTO FT tags table above._
 
 **Read:** Full-FT at k=0 **beats base k=5** on strict (0.1486 vs 0.0882) and matches/exceeds base k=5 format without demos — supports the thesis that SFT internalizes structure.
 
@@ -568,29 +585,13 @@ _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 | 1234 | 0.1729 | 0.1721 |
 | **mean±std** | **0.1729±0.0000** | **0.1721±0.0000** |
 
-**Trace format (%; identical across seeds, n=1319)**
-
-| Pattern | k=0 |
-| --- | ---: |
-| Both `<reasoning>`…`</reasoning>` | 96.8% |
-| Both `<answer>`…`</answer>` | 96.8% |
-| Proper format (reasoning **and** answer tags) | 96.8% |
-| No tags, step-by-step prose | 0.0% |
-| Opened but never closed | 3.2% |
-| Closed without opening | 0.0% |
+_Tag counts → AUTO FT tags table above._
 
 **Read:** LoRA k=0 **beats full-FT @512** on strict (0.1721 vs 0.1486) with matching tag quality (~96.8% vs 96.6%).
 
-### Reward-format checks (post SFT/GRPO)
+### Reward-format checks
 
-Same checks as the reward parser (`src/grpo/rewards.py`):
-
-| Checks | Base k=0 | Base k=5 | SFT-full k=0 | LoRA k=0 | Notes |
-| --- | ---: | ---: | ---: | ---: | --- |
-| right number anywhere (flex) | 0.0819 | 0.0917±0.0157 | **0.1494** | **0.1729** | flexible-extract |
-| right number in `<answer>` (strict) | 0.0000 | 0.0882±0.0134 | **0.1486** | **0.1721** | strict-match |
-| exact / proper tag format | ~0% | 92.6% | **96.6%** | **96.8%** | both tag pairs |
-| answer **and** format | ~0 | ≈strict | ≈strict (flex≈strict) | ≈strict (flex≈strict) | flex−strict gap tiny post-FT |
+Same axes as `src/grpo/rewards.py`: flex / strict / proper tags. Numbers live in the **H2H** and **FT tags** AUTO tables above — do not duplicate here.
 
 ---
 
@@ -777,7 +778,7 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 
 **Done**
 
-- [x] Repo layout: SFT + GRPO + lm-eval on Mac Minis · Hub brand **Mathy** (`sft/full`, `sft/lora`, `grpo/full`, `grpo/lora`)
+- [x] Repo layout: SFT + GRPO + lm-eval on Mac Minis · Hub brand **Mathy** (`sft/full-k0`, `sft/lora-k0`, `grpo/full-k0`, `grpo/lora-k0`)
 - [x] GSM8K conversational SFT data + reward helpers
 - [x] lm-eval entrypoint; tagged GSM8K task YAML
 - [x] Base Instruct k=1…5 × 3 seeds (format + accuracy tables)
@@ -797,11 +798,12 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 - [x] `COMPARE_GSM8K.md` SFT-full k=0 filled; SUMMARY at `outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds/SUMMARY.md`
 - [x] **Full-data LoRA SFT** @512 — **done**; **k=0 × 3 seeds** — **done** (strict **0.1721** / flex **0.1729** all seeds; format ~96.8%)
 - [x] max1472/max2048 FT path **wiped** (local + Hub); no FT k>0 scores kept
-- [x] k-shot train lengths (seed=7) recorded above; **`max_length=2048`** locked; mini2 synced
-- [ ] **Full-FT Optuna k=3** — **running on mini2** (`sft-optuna-k3` → `chain-ft-k3`)
-- [ ] **Full-FT Optuna k=2** — **running on mini1** (`sft-optuna-k2` → `chain-ft-k2`)
-- [x] **k=4 FT sweep wiped** (baselines kept); **k=5 FT dropped** (OOM)
-- [ ] GRPO full / GRPO LoRA — after compares are in place
+- [x] Round-1 full-FT + LoRA @512 · k=0 eval · Hub
+- [x] full-FT k=3 · Optuna → train → eval@3 · Hub (`mathy-sft-k3`) · tags synced
+- [ ] full-FT k=1 · train → eval@1 → Hub → LoRA-k1 Optuna→train→eval
+- [ ] LoRA k=3 · Optuna → train → eval@3 → Hub
+- [x] k=2/k=4/k=5 FT arms cancelled or wiped (baselines kept)
+- [ ] GRPO full / GRPO LoRA
 
 ---
 
@@ -815,85 +817,22 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | `outputs/sft-lora-gsm8k-full/` | SFT | SmolLM2 + LoRA | full-data Optuna best | **done** → Hub `mathy-sft-lora` |
 | `outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds/` | eval | LoRA `final/` | k=0 × 3 seeds | **done** — strict 0.1721 / flex 0.1729 / format 96.8% |
 | `outputs/sft-gsm8k-full/` | SFT | full-FT @512 | Optuna best LR → early-stop | **done** → k=0 eval done |
+| `outputs/sft-gsm8k-full-k3/` + `…/mathy-sft-full-k3-gsm8k-k3-3seeds/` | SFT+eval | full-FT k=3 | **done** — strict 0.166±0.002 / tags 99.6% |
+| `outputs/sft-gsm8k-full-k1/` | SFT | full-FT k=1 | **in flight** (mini1) |
 | — | GRPO | post-SFT | first correctness+format | not started |
 
 ---
 
-## Changelog (append-only)
+## Changelog (milestones)
 
-| Date | Note |
+Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are the source of truth.
+
+| Date | Milestone |
 | --- | --- |
-| 2026-11-24 | Scaffolded qwen math post-train (SFT/GRPO/eval); switched eval to lm-eval; measured GSM8K lengths; set max gen 512; started SmolLM2 instruct baseline eval; opened this worklog. |
-| 2026-11-25 | Dropped BBH+MMLU-Pro from default suite; switched target to SmolLM-360M-Instruct (not SmolLM2); lm-eval `batch_size: 32` in yaml (removed flat-batch helper); eval in `tmux` `lm_eval-smollm`. |
-| 2026-11-25 | Slim eval finished inference (~11h) then died in metrics: `xxhash` 4.x needs bytes. Pin `xxhash>=3.4,<4`; HF response cache kept — restart should score without re-running model. |
-| 2026-11-25 | E2E smoke `OUT=…-smoke ./evals.sh … --limit 8` → results JSON + table, `EXIT:0`. Then full `lm_eval-smollm` restarted. |
-| 2026-11-25 | `save_details: true`; wiped smoke + prior full out; restarted full with `--save-details`. |
-| 2026-11-26 | Full suite OOM’d on bootstrap; added `scripts/eval_instruct_split.sh` (no CLI change). Per-task smoke OK; started grouped full split. |
-| 2026-11-26 | Renamed `eval/smollm2`→`eval/suites`, `qwen_eval`→`smol_eval` (`smol-eval` entry; `qwen-math-eval` alias). |
-| 2026-11-26 | Model-agnostic rename: `qwen/`→`posttrain/`, packages `sft`/`grpo`/`math_eval`, entry `math-eval`; outputs still use model basename. Restarted split eval. |
-| 2026-11-26 | `math_eval`→`eval`, task lists→`suites/`, drop `scripts/eval.sh`; branch-per-experiment (`smollm-gsm8k`). |
-| 2026-11-27 | Switched harness to Eleuther **lm-eval**; per-task folders default; fixed EvaluationTracker saves + readable `answers_*.json`. |
-| 2026-11-27 | Custom `src/eval/tasks/gsm8k.yaml`: prompt/few-shot use `<reasoning>`+`<answer>`; strict-match = answer tags only. |
-| 2026-11-27 | GSM8K-only tagged probe (`…-reasoning-gsm8k-k1/`): flex 0.0220 / strict 0.0038 (same recipe later folded into gold). |
-| 2026-11-27 | Earlier stock-`####` full suite (flex/strict 0.0205/0.0129) recorded then **removed** so gold matches the tag contract. |
-| 2026-11-28 | **Run A** (`…-gold/`): full suite + tagged GSM8K 1-shot — gsm8k **0.0220 / 0.0038**. |
-| 2026-12-10 | Briefly deleted `…-reasoning-gsm8k-k1/`; restored by copying identical gsm8k shard from `…-gold/`. |
-| 2026-12-10 | GSM8K eval prompt → GRPO-style system+question with `<reasoning>`/`<answer>`; removed redundant `…-reasoning-gsm8k-k1/`; rerunning `…-gold/gsm8k` (1-shot). |
-| 2026-12-10 | New sub-exp: after k=1..5 finish, move all GSM8K shards → `outputs/lm_eval/SmolLM-360M-Instruct-reasoning-gsm8k-k1-5/` (`gsm8k`→`gsm8k-k1`). |
-| 2026-12-10 | k-shot sweep done + moved; per-k tag tables live in WORKLOG (no TAG_STATS.md). Best strict = k=4 (0.0091). |
-| 2026-12-11 | Cancelled Optuna LR sweep; deleted local lm-eval + HF `smollm-gsm8k-lm-eval`; switched baseline to **SmolLM2-360M-Instruct** (ctx 8k, max_gen 1024); relaunched k=1..5 × seeds 7/42/1234 in tmux `gsm8k-ksweep`. |
-| 2026-12-11 | Optuna Round-1 budget: `max_train_samples=2048` (~512 steps @ bs4), not full GSM8K; post-ksweep `after_ksweep.sh` → HF upload → `tmux sft-optuna`. Keep `bf16: false` on 16GB MPS (AMP OOM earlier); M4 supports bf16 but Trainer+Adam still memory-fragile. |
-| 2026-12-11 | Wired `MedianPruner` (report `eval_loss` each eval); subset = **fixed first-N HF order** for all trials (not searched). HPO trials `save_strategy=no` + prune dirs deleted. |
-| 2026-12-11 | Enabled **bf16** SFT on M4 MPS: `bf16: true` + `pad_to_multiple_of: 64` (HF Apple Silicon), keep bs=4. Smoke 3 steps OK (loss≈0.88). Optuna study → `…-bs4-bf16-sub2k`. |
-| 2026-12-11 | Widened Optuna LR to **1e-5…1e-3** (was 1e-6…5e-5). Rationale: 2e-4…1e-3 is LoRA/TRL-PEFT; full FT default 2e-5; HF SmolLM2-360M recipe uses **1e-3**. Documented in Decisions finalized + sources. |
-| 2026-12-11 | **bf16 bsz probe:** bs=4 endurance 30 OK (~2.9s/it); bs=6 short OK then OOM; bs≥8 swap-thrash. Locked **bs=4**. Restarted lm-eval ksweep → Optuna handoff. |
-| 2026-12-11 | Switched experiment tracking to **Trackio** (`report_to=trackio`, Space + local). Per-run `train.log` / `metrics.jsonl` / `run_snapshot.json`. Accelerate: Trainer-managed MPS (no `device_map`). |
-| 2026-12-11 | SmolLM2 k×seed eval **done** (best strict ≈ k=5); Optuna Round-1 **done** — best `lr≈1.58e-4`. Documented that **`n_trials=8` + TPE is a current Mac scout only** (Optuna recommends ~100–1000 for TPE); future: ~15–25 trials and/or GP / log-grid. |
-| 2026-12-12 | Removed one-shot `after_ksweep` / aggregate / `monitor_optuna`. Generalized Optuna entry: `scripts/sweep.sh` + `sweep.optuna_sweep` (`stage` + arbitrary `search:`); SFT config remains `configs/sft_optuna.yaml`. |
-| 2026-12-12 | Locked Hub brand **Mathy** (dataset `Mathy`, models `mathy-sft` / `mathy-grpo`); merged old lm-eval + optuna datasets. Full SFT: packing bs=4 OOM → **bs=2**. Wrote **Mac Mini wall-clock diary** (ksweep ~14.6 h, Optuna ~2.8 h, SFT ~5–5.5 h projected). |
-| 2026-12-12 | Cancelled mid-SFT; switched to `adamw_torch_fused`. **No speedup** vs default AdamW (~2.32 s/it both). Left fused on; documented ablation. |
-| 2026-12-12 | Armed post-SFT handoff: upload `mathy-sft` + `Mathy/sft/full/`, then LoRA Optuna (`configs/sft_lora_optuna.yaml`) — search **lr + lora_r + lora_alpha**, n_trials=8, same 2k/256/1-epoch/MedianPruner recipe. |
-| 2026-12-12 | Full SFT **done** (early-stop ep3, best ep1 `eval_loss=0.4695`, 3.94 h). Handoff stall fixed (log/final, not tmux death). LoRA Optuna **done** — best `#2` lr≈2.61e-4 r=16 α=128. |
-| 2026-12-12 | Uploaded Trackio DBs + PNG charts → `Mathy/trackio/`. Laid out Hub stage folders `sft/{full,lora}` + `grpo/{full,lora}`. |
-| 2026-12-12 | Agenda pivot: **prompting-first**. Confirmed baseline had **no k=0**. Stopped full LoRA retrain. Launched **k=0 × 3 seeds** (`tmux eval-k0`). Added `scripts/summarize_gsm8k_ksweep.py` to rebuild SUMMARY/format tables. |
-| 2026-12-12 | Armed post-k0 handoff → eval **full-FT best** (`final/`, `load_best_model_at_end`). User locked FT eval to **k=0 × 3 seeds only** (no k≥1 for FT). Compare table `COMPARE_GSM8K.md`: Base / SFT-full / SFT-LoRA / GRPO; LoRA+GRPO empty until ckpts exist. |
-| 2026-12-13 | Locked design: **base k=5** = final few-shot anchor (no more k-shot). Post-SFT/GRPO eval stays **k=0** (structure floor). Thesis: few-shot demos ≠ FT; SFT teaches tags so GRPO format reward is free and math is the focus. After FT k=0 eval finishes → full-data LoRA SFT (`sft_lora.yaml` Optuna best) with checkpointing + load_best → LoRA k=0 × 3 seeds. |
-| 2026-12-13 | Re-measured GSM8K token lengths with **SmolLM2** tokenizer + `<reasoning>`/`<answer>` SFT chats; wrote hists + stats into WORKLOG / `outputs/data_explore/`. Confirms `max_length=512` truncates ~0.3% train full-chat outliers; no `max_prompt_length` needed (prompt max 275). |
-| 2026-12-13 | Full-FT k=0 × 3 seeds **done**: strict 0.1486 / flex 0.1494 (all seeds); format 96.6%. Beats base k=5 strict (0.0882). COMPARE updated. Launched full-data LoRA SFT (`tmux sft-lora-full`). |
-| 2026-12-13 | **Rule:** every finished GSM8K eval must land in WORKLOG result tables + `COMPARE_GSM8K.md` (not checklist-only). Added `scripts/sync_worklog_gsm8k_results.py` (AUTO H2H block) + wired into `after_ft_k0_eval.sh` / post-LoRA-eval. |
-| 2026-12-13 | Measured **k=5 prompt** max ≈ **1949** toks (SmolLM2 chat). Added `sft_max2048` / `sft_lora_max2048` + Optuna studies; queued after LoRA k=0 (MPS busy). In-flight LoRA stays @ 512. |
-| 2026-12-13 | Cloned repo on **mini2**; Optuna briefly started then **stopped** (Trackio Space 401 — should have used HF token, not disabled Space). Fixed `setup.sh` venv-symlink false fail; fresh `./setup.sh --train` now exits 0 on mini2. Inlined base format tables into WORKLOG; no more SUMMARY.md. |
-| 2026-12-13 | Few-shot anchors = **k=3 and k=5**. For now train window = **k=3** ceiling → `max_length=1472`. Relaunched **full-FT LR Optuna** on mini2 (`tmux sft-optuna-max1472`, HF token + Space in config; Space 402→local Trackio fallback, training continues). |
-| 2026-12-13 | Policy: mini2 = experiments; mini1 = WORKLOG/source of truth. Armed `after_optuna_max1472_mini2.sh` (Optuna → full-FT on mini2) + mini1 monitor pulls `best.json` into WORKLOG. |
-| 2026-12-13 | After max1472 full-FT: **final GSM8K score** = lm_eval on **full test** at **k=3** × seeds `{7,42,1234}` (`after_full_sft_max1472_eval.sh` → mini1 WORKLOG via `sync_max1472_eval_to_worklog.py`). |
-| 2026-12-13 | **Cancelled max1472** (tight ~60 tok over stress); relaunched **Optuna @ max2048** (k=5 ceiling, stress ~1949). Final eval = k=5 full test. Policy: **ask before setting `max_length`**. |
-| 2026-12-13 | max2048 + `packing: true` → MPS OOM ~step 6. Set **`packing: false`** (GSM8K chats ≪ 2048) and resumed Optuna (`tmux sft-optuna-max2048`). |
-| 2026-12-13 | **Cleanup:** deleted max1472 + unused `sft_lora*_max2048` forks; collapsed handoffs into parameterized `after_optuna_mini2.sh` / `after_full_sft_eval.sh`. Merged WORKLOG syncers → `sync_worklog_experiment.py` (`optuna` / `final-eval`); removed per-ceiling `.py` shims. |
-| 2026-12-13 | Folded active max2048 recipe into **`configs/sft.yaml`** + **`sft_optuna.yaml`**; deleted `sft_max2048.yaml` / `sft_optuna_max2048.yaml`. |
-| 2026-12-13 | Scripts cleanup: one `mini2_chain.sh`, one `handoff_k0_eval.sh`, one `sync_worklog.py`, one `hub.sh` (impl under `scripts/lib/`). Dropped per-ceiling handoff/sync forks. |
-| 2026-12-13 | Queued **Optuna @ max1472** (k=3 ceiling) via `trial.train_overrides` in `sft_optuna.yaml` — starts on first free box after max2048 k=5 eval (prefer mini2). `sft.yaml` stays @2048. |
-| 2026-12-13 | **Wiped** max1472/max2048 full-FT ckpts, Optuna DBs/dirs, k=5 FT lm-eval, mini2 Trackio DBs for those runs. Kept base lm-eval baselines + @512 FT/LoRA. Next train: **seed=7** k demos in FT prompts for **k=3 and k=5**. |
-| 2026-12-13 | Hub: deleted `Mathy/lm_eval/runs/gsm8k-k5-s{7,42}` (max2048 FT eval uploads). No max1472/2048 model or Optuna folders were on Hub. Kept `mathy-sft` (@512), baselines, k=0 runs. |
-| 2026-12-13 | Scrubbed WORKLOG H2H / locked-design of FT k>0 rows (max2048 cancelled placeholder gone). Kept base k=0/3/5 + SFT full-FT @512 k=0 scores. Sync plan matches. |
-| 2026-12-13 | SFT data builder: `num_fewshot` + `fewshot_seed=7` bake demos into train prompts. Length tables + **max_length=2048** (`packing: false`) recorded in WORKLOG. Hub scrub clean of FT k>0 junk. `sync_minis.sh` + `queue_ft_kshot_optuna.sh`; mini2 synced; queue after LoRA k=0. |
-| 2026-12-13 | Restored `outputs/data_explore/gsm8k_kshot_train_prompt_lengths_seed7.*` + handoff logs. Hub: `Mathy/data_explore/` via `./scripts/hub.sh data-explore`. **Seeds:** FT demos = **7** only; eval still reports mean±std over `{7,42,1234}` (lm-eval `fewshot_random_seed` — 1234 is just the 3rd eval seed, not FT). |
-| 2026-12-13 | Started **k=3 full-FT Optuna on mini2** (`sft-optuna-k3`, max=2048, demos seed=7) after `sync_minis` — no longer blocked on mini1 LoRA k=0 eval. |
-| 2026-12-13 | Armed `chain-ft-k3` on mini2: Optuna best → full-data SFT (`num_fewshot=3`, seed=7, max=2048, Optuna LR) → lm_eval k=3 × 3 seeds. |
-| 2026-12-13 | Hub: uploaded [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) + `Mathy/sft/lora/` + Trackio `mathy-sft-lora` + clean `lm_eval/runs/mathy-sft-lora-gsm8k-k0-3seeds` (k=0 × 3 seeds only). |
-| 2026-12-13 | WORKLOG: full LoRA k=0 run block (scores + tag-format table) + reward-format column filled; H2H already had proper-tags %. |
-| 2026-12-13 | Added auto-synced **FT tags table** (`AUTO:GSM8K_FT_TAGS`) — one place for all fine-tuned tag counts (SFT-full, LoRA, GRPO…); `sync_worklog.py h2h` refreshes it. |
-| 2026-12-13 | Confirmed k=5 full-chat max 2021 < 2048. Launched **k=5 Optuna on mini1** (`sft-optuna-k5`, parallel with mini2 k=3). |
-| 2026-12-13 | **Next-run Optuna policy** (does not touch live k3/k5): one tree + rsync; separate study `.db` via `CONFIG=` or `--num-fewshot` / `--study-tag` / `--auto-study-paths`. No per-Mini git branches. GRPO stays its own stage. |
-| 2026-12-13 | **Queued config unify** (`tmux queue-config-unify`): after k3+k5 Optunas finish → one `sft.yaml` (LoRA toggle) + one `sft_optuna.yaml` (`--lora`); delete `sft_optuna_k5` / `sft_lora*`; sync mini2; then **mini1 full-FT k=5** (`chain-ft-k5` ← Optuna best). |
-| 2026-12-13 | **k=5 Optuna OOM** (MPS @2048, trial0 ~24%). Tried k=4 then **stopped** per user; **config unify ran first** (`max_length=2048` kept). One `sft.yaml` + `sft_optuna.yaml`; removed `sft_optuna_k5` / `sft_lora*`; synced mini2. |
-| 2026-12-13 | Relaunched mini1 **k=4 Optuna** (`sft-optuna-k4`) + **chain-ft-k4** (best → full-FT → lm_eval k=4×3seeds), max=2048. |
-| 2026-12-13 | **FT objective = k=3 and k=4** (not k=5). k=5 FT cancelled. Live Optunas unchanged. |
-| 2026-12-13 | **Wiped k=4 FT sweeps** (Optuna/chain/outputs). Kept k=4 **baselines**. **k=2** FT on mini1: full-chat max **1267**, prompt max **993**. `sft-optuna-k2` + `chain-ft-k2`. |
-| 2026-12-14 | Mini1 disk: deleted Hub-backed local copies (SFT/LoRA ckpts+`final/`, lm_eval dumps, staging). Logs kept. ~10 GB freed. |
-| 2026-12-14 | Removed empty leftover dirs `outputs/sft-gsm8k-full` + `outputs/sft-lora-gsm8k-full` entirely (weights on Hub `mathy-sft` / `mathy-sft-lora`; metrics already in WORKLOG). |
-| 2026-12-14 | Pruned dead `outputs/` stubs: `_mathy_stage_readme`, empty `data/`, lm_eval monitor shells, old handoff/optuna ops logs. Kept live k1/k3 handoff flags, Optuna studies, `COMPARE_GSM8K.md`, `data_explore/`. |
-| 2026-12-14 | Launch **k=1 Optuna** mini1: unpack, max=1024, **bs=2** (`sft-optuna-k1` + `chain-ft-k1`). Smoke: pack OOM; unpack bs=4 OOM; unpack bs=2 OK. |
-| 2026-12-13 | Chain writes per-k train YAML under `outputs/handoff/sft_kN_train.yaml` (not shared `configs/sft.yaml`) so rsync can’t clobber parallel Minis. |
-| 2026-12-14 | Documented **Naming conventions**: tmux `eval-sft-full-k{K}-k{EVAL_K}`; HF models `mathy-sft-k{K}` (`final/` only); dataset `sft/full-k{K}/` + `lm_eval/runs/…`. Mid-run `checkpoint-*` stay local. |
-| 2026-12-14 | Naming: spell **full-FT** vs **LoRA** everywhere (`full` in paths / `mathy-sft[-kK]` = full-FT; `-lora` = LoRA). Collection item notes + model cards updated. |
+| 2026-12-11 | SmolLM2 baseline k×seed; Optuna Round-1; Trackio |
+| 2026-12-12 | full-FT @512 + LoRA Optuna/train; Hub brand **Mathy** |
+| 2026-12-13 | k=0 evals; thesis locked (SFT teaches tags → GRPO for math); k-shot FT arms |
+| 2026-12-13 | AUTO H2H + **FT tags** table; `sync_worklog.py h2h` |
+| 2026-12-14 | full-FT k=3 done (strict 0.166); k=1 train + LoRA-k3 Optuna live |
+| 2026-12-14 | Chains refresh H2H **and tag counts** after every FT/LoRA eval; README rewrite |
 
