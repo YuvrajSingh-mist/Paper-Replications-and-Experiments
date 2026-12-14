@@ -7,6 +7,7 @@
 **Baseline (active):** `HuggingFaceTB/SmolLM2-360M-Instruct` → checkpoints **`mathy-sft`** / **`mathy-grpo`**.  
 **Second model (locked, next line):** `google/gemma-3-270m-it` — ~270M, no official GRPO; same SFT→GRPO story after SmolLM2 arms finish.  
 **Artifacts dataset (one):** [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, …).  
+**HF collection (all Mathy repos):** [`YuvrajSingh9886/Mathy`](https://huggingface.co/collections/YuvrajSingh9886/mathy-6b1ffb436ee1c7bb16e4cfb1)  
 **Task:** GSM8K with `<reasoning>` / `<answer>` tags.  
 **Hardware:** Apple Silicon Mac Minis — trainer on MPS; GRPO rollouts via **vllm-metal**.  
 **Code root:** `Post-Training/math/posttrain/` · branch `smollm-gsm8k`  

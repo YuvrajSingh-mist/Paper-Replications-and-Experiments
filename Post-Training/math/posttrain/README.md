@@ -6,6 +6,7 @@ TRL SFT → Optuna LR sweep → GRPO → lm-eval. Git branch `smollm-gsm8k`; Hub
 
 | Kind | Hub id |
 | --- | --- |
+| **Collection** | [`Mathy`](https://huggingface.co/collections/YuvrajSingh9886/mathy-6b1ffb436ee1c7bb16e4cfb1) — all models + dataset |
 | Artifacts dataset | [`YuvrajSingh9886/Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (`lm_eval/`, `optuna/`, `sft/`, …) |
 | SFT (k=0) | [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) — `final/` only |
 | SFT (train-k=`K`) | [`mathy-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-sft-k3) e.g. `mathy-sft-k3` |
