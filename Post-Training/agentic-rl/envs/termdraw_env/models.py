@@ -1,4 +1,5 @@
-"""OpenEnv action / observation models for TermDraw-Bench."""
+# SPDX-License-Identifier: BSD-3-Clause
+"""Data models for the TermDraw OpenEnv environment (from ``openenv init``)."""
 
 from __future__ import annotations
 
@@ -8,13 +9,16 @@ from openenv.core.env_server.types import Action, Observation
 from pydantic import Field
 
 
-class TermDrawAction(Action):
+class TermdrawAction(Action):
     """Submit a final ASCII diagram for scoring."""
 
-    ascii_diagram: str = Field(..., description="Plain-text ASCII diagram (no markdown fences).")
+    ascii_diagram: str = Field(
+        ...,
+        description="Plain-text ASCII diagram only (no markdown fences).",
+    )
 
 
-class TermDrawObservation(Observation):
+class TermdrawObservation(Observation):
     """Observation for a single-turn TermDraw episode."""
 
     prompt: Optional[str] = Field(

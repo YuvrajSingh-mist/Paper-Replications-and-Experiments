@@ -1,41 +1,77 @@
-"""FastAPI app exposing TermDrawEnvironment over OpenEnv HTTP / WebSocket."""
+# SPDX-License-Identifier: BSD-3-Clause
 
-from __future__ import annotations
+"""
+FastAPI application for the Termdraw Env Environment.
 
-import os
+This module creates an HTTP server that exposes the TermdrawEnvironment
+over HTTP and WebSocket endpoints, compatible with EnvClient.
 
-from openenv.core.env_server.http_server import create_app
+Endpoints:
+    - POST /reset: Reset the environment
+    - POST /step: Execute an action
+    - GET /state: Get current environment state
+    - GET /schema: Get action/observation/state/reset schemas
+    - WS /ws: WebSocket endpoint for persistent sessions
+
+Usage:
+    # Development (with auto-reload):
+    uvicorn server.app:app --reload --host 0.0.0.0 --port 8000
+
+    # Production:
+    uvicorn server.app:app --host 0.0.0.0 --port 8000 --workers 4
+
+    # Or run directly:
+    python -m server.app
+"""
 
 try:
-    from models import TermDrawAction, TermDrawObservation
+    from openenv.core.env_server.http_server import create_app
+except Exception as e:  # pragma: no cover
+    raise ImportError(
+        "openenv is required for the web interface. Install dependencies with '\n    uv sync\n'"
+    ) from e
+
+try:
+    from ..models import TermdrawAction, TermdrawObservation
+    from .termdraw_env_environment import TermdrawEnvironment
 except ImportError:
-    from ..models import TermDrawAction, TermDrawObservation
-
-from .termdraw_environment import TermDrawEnvironment
-
-max_concurrent = int(os.getenv("MAX_CONCURRENT_ENVS", "16"))
+    from models import TermdrawAction, TermdrawObservation
+    from server.termdraw_env_environment import TermdrawEnvironment
 
 
-def create_termdraw_environment() -> TermDrawEnvironment:
-    return TermDrawEnvironment()
+# Create the app with web interface and README integration
+import os
 
+_max_concurrent = int(os.getenv("MAX_CONCURRENT_ENVS", "16"))
 
 app = create_app(
-    create_termdraw_environment,
-    TermDrawAction,
-    TermDrawObservation,
+    TermdrawEnvironment,
+    TermdrawAction,
+    TermdrawObservation,
     env_name="termdraw_env",
-    max_concurrent_envs=max_concurrent,
+    max_concurrent_envs=_max_concurrent,
 )
 
 
-def main() -> None:
+def main():
+    """
+    Entry point for direct execution via uv run or python -m.
+
+    This function enables running the server without Docker:
+        uv run --project . server
+        uv run --project . server --port 8001
+        python -m termdraw_env.server.app
+
+    For production deployments, consider using uvicorn directly with
+    multiple workers:
+        uvicorn termdraw_env.server.app:app --workers 4
+    """
     import argparse
 
     import uvicorn
 
-    parser = argparse.ArgumentParser(description="Serve TermDraw OpenEnv.")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     uvicorn.run(app, host=args.host, port=args.port)

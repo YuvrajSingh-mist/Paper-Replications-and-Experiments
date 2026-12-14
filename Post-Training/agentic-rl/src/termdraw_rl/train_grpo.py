@@ -73,12 +73,14 @@ def _ensure_env_server(root: Path, env_url: str, auto_start: bool) -> subprocess
     env["PYTHONPATH"] = str(root / "envs") + os.pathsep + str(root / "src") + os.pathsep + env.get(
         "PYTHONPATH", ""
     )
+    env_dir = root / "envs" / "termdraw_env"
     cmd = [
         "uv",
         "run",
-        "python",
-        "-m",
-        "termdraw_env.server.app",
+        "--project",
+        str(env_dir),
+        "uvicorn",
+        "server.app:app",
         "--host",
         "127.0.0.1",
         "--port",
@@ -89,7 +91,7 @@ def _ensure_env_server(root: Path, env_url: str, auto_start: bool) -> subprocess
     log_f = log.open("w")
     proc = subprocess.Popen(
         cmd,
-        cwd=str(root),
+        cwd=str(env_dir),
         env=env,
         stdout=log_f,
         stderr=subprocess.STDOUT,

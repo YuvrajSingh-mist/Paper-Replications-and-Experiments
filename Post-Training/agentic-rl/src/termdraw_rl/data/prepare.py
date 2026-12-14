@@ -11,7 +11,7 @@ from typing import Any
 from datasets import Dataset
 from huggingface_hub import hf_hub_download
 
-from termdraw_rl.prompts.termdraw import build_messages
+from termdraw_rl.prompts.messages import build_messages
 
 HF_DATASET = "YuvrajSingh9886/asciitermdraw-bench-public"
 

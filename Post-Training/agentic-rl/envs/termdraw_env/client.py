@@ -1,4 +1,5 @@
-"""TermDraw OpenEnv client (EnvClient over HTTP / WebSocket)."""
+# SPDX-License-Identifier: BSD-3-Clause
+"""TermDraw Environment Client (OpenEnv ``EnvClient``)."""
 
 from __future__ import annotations
 
@@ -8,18 +9,29 @@ from openenv.core import EnvClient
 from openenv.core.client_types import StepResult
 from openenv.core.env_server.types import State
 
-from .models import TermDrawAction, TermDrawObservation
+from .models import TermdrawAction, TermdrawObservation
 
 
-class TermDrawEnv(EnvClient[TermDrawAction, TermDrawObservation, State]):
-    """Client for the TermDraw-Bench OpenEnv server."""
+class TermdrawEnv(EnvClient[TermdrawAction, TermdrawObservation, State]):
+    """
+    Client for the TermDraw OpenEnv server.
 
-    def _step_payload(self, action: TermDrawAction) -> Dict:
+    Example:
+        >>> with TermdrawEnv(base_url="http://localhost:8000").sync() as client:
+        ...     result = client.reset(
+        ...         prompt="Draw Browser -> CDN",
+        ...         assertions_json='{"required_labels":["Browser","CDN"]}',
+        ...     )
+        ...     result = client.step(TermdrawAction(ascii_diagram="[Browser]->[CDN]"))
+        ...     print(result.reward)
+    """
+
+    def _step_payload(self, action: TermdrawAction) -> Dict:
         return {"ascii_diagram": action.ascii_diagram}
 
-    def _parse_result(self, payload: Dict) -> StepResult[TermDrawObservation]:
+    def _parse_result(self, payload: Dict) -> StepResult[TermdrawObservation]:
         obs_data = payload.get("observation", {})
-        observation = TermDrawObservation(
+        observation = TermdrawObservation(
             prompt=obs_data.get("prompt"),
             score=obs_data.get("score"),
             task_id=obs_data.get("task_id"),

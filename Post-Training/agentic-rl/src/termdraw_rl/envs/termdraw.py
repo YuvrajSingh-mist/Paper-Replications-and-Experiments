@@ -1,9 +1,5 @@
 # TRL ``environment_factory`` wrapper over the OpenEnv TermDraw client.
-"""
-Matches the Wordle / ReasoningGym pattern:
-  reset(**dataset_row) → observation string
-  submit(ascii_diagram) → tool response; stores env.reward for reward_funcs
-"""
+"""Uses the ``openenv init`` package under ``envs/termdraw_env``."""
 
 from __future__ import annotations
 
@@ -12,12 +8,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# Local OpenEnv env package lives at Post-Training/agentic-rl/envs/termdraw_env
 _ENVS = Path(__file__).resolve().parents[3] / "envs"
 if str(_ENVS) not in sys.path:
     sys.path.insert(0, str(_ENVS))
 
-from termdraw_env import TermDrawAction, TermDrawEnv  # noqa: E402
+from termdraw_env import TermdrawAction, TermdrawEnv  # noqa: E402
+
 
 def reward_from_env(environments, **kwargs) -> list[float]:
     """TRL reward_func: read structural score stored on each env instance."""
@@ -29,15 +25,14 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
 
     class TermDrawTrainEnv:
         def __init__(self) -> None:
-            self.client = TermDrawEnv(base_url=env_url, headers=headers).sync()
+            self.client = TermdrawEnv(base_url=env_url, headers=headers).sync()
             self.reward = 0.0
             self.done = False
             self.task_id: str | None = None
 
-        def reset(self, **kwargs: Any) -> str:
-            # Fresh client per episode — avoids sticky WS drops under MPS load.
+        def reset(self, **kwargs: Any) -> str | None:
             self.client.close()
-            self.client = TermDrawEnv(base_url=env_url, headers=headers).sync()
+            self.client = TermdrawEnv(base_url=env_url, headers=headers).sync()
 
             assertions_json = kwargs.get("assertions_json")
             if assertions_json is None and kwargs.get("assertions") is not None:
@@ -45,7 +40,6 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
 
             prompt = kwargs.get("task_prompt") or kwargs.get("raw_prompt") or ""
             if not prompt:
-                # Fall back to last user content from chat prompt column.
                 chat = kwargs.get("prompt")
                 if isinstance(chat, list):
                     for m in reversed(chat):
@@ -53,7 +47,7 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
                             prompt = m.get("content") or ""
                             break
 
-            result = self.client.reset(
+            self.client.reset(
                 prompt=prompt,
                 assertions_json=assertions_json,
                 task_id=kwargs.get("task_id"),
@@ -62,9 +56,7 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
             self.reward = 0.0
             self.done = False
             self.task_id = kwargs.get("task_id")
-            # Dataset ``prompt`` already carries system + tool instructions;
-            # return None so TRL does not double-append the task text.
-            _ = result
+            # Dataset ``prompt`` already carries chat messages for the trainer.
             return None
 
         def submit(self, ascii_diagram: str) -> str:
@@ -79,7 +71,7 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
             """
             if self.done:
                 raise ValueError("Episode already finished. Call reset for a new task.")
-            result = self.client.step(TermDrawAction(ascii_diagram=ascii_diagram))
+            result = self.client.step(TermdrawAction(ascii_diagram=ascii_diagram))
             self.reward = float(result.reward or 0.0)
             self.done = True
             score = getattr(result.observation, "score", self.reward)

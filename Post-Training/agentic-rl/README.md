@@ -1,21 +1,25 @@
 # TermDraw OpenEnv + TRL GRPO (`single-turn-agentic-rl`)
 
-Single-turn [TermDraw-Bench](https://yuvrajsingh-mist.github.io/ASCIITermDraw-Benchmark/) as a real **OpenEnv** environment, trained with **TRL** `GRPOTrainer` + `environment_factory` (same shape as Wordle / ReasoningGym).
+[TermDraw-Bench](https://yuvrajsingh-mist.github.io/ASCIITermDraw-Benchmark/) as an OpenEnv environment + TRL `GRPOTrainer` (`environment_factory`).
 
-| Piece | What we use |
-| --- | --- |
-| Data | [`YuvrajSingh9886/asciitermdraw-bench-public`](https://huggingface.co/datasets/YuvrajSingh9886/asciitermdraw-bench-public) (12 public tasks) |
-| Env | OpenEnv package `envs/termdraw_env` (`reset` → prompt, `submit` tool → assertion reward) |
-| Trainer | TRL `GRPOTrainer` + `environment_factory=TermDrawTrainEnv` |
-| Model | `HuggingFaceTB/SmolLM2-360M-Instruct` (direct GRPO, no SFT) |
-| Tools template | `templates/chatml_tools.jinja` (SmolLM2 cannot render tool calls otherwise) |
+## OpenEnv env (canonical)
 
-## Quick start
+Scaffolded with the official CLI, then customized:
 
 ```bash
-cd Post-Training/agentic-rl
+openenv init termdraw_env
+# → envs/termdraw_env/  (models, client, server, openenv.yaml, validation, Dockerfile)
+```
+
+| Local (required for train) | Deploy (optional) |
+| --- | --- |
+| `cd envs/termdraw_env && uv run --project . server` | `openenv push` / `openenv build` |
+
+## Train (TRL)
+
+```bash
 ./scripts/setup.sh
 ./scripts/train_grpo.sh --model HuggingFaceTB/SmolLM2-360M-Instruct
 ```
 
-Serve the env alone: `./scripts/serve_env.sh`
+`prompts/messages.py` holds chat/system text for the trainer (not the OpenEnv package).

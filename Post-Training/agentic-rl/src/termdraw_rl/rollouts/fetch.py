@@ -14,7 +14,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from termdraw_rl.data.prepare import load_tasks
 from termdraw_rl.envs.termdraw import make_termdraw_factory
-from termdraw_rl.prompts.termdraw import build_messages
+from termdraw_rl.prompts.messages import build_messages
 
 
 def _pick_device() -> str:

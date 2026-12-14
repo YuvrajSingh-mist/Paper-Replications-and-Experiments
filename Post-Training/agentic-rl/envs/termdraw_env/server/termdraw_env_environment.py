@@ -1,36 +1,34 @@
-"""OpenEnv Environment: single-turn TermDraw ASCII scoring via assertions."""
+# SPDX-License-Identifier: BSD-3-Clause
+"""
+TermDraw Environment Implementation (OpenEnv ``Environment`` contract).
+
+Scaffolded with ``openenv init termdraw_env``, then customized for
+single-turn ASCII diagram scoring via TermDraw assertions.
+"""
 
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 from typing import Any, Optional
 from uuid import uuid4
 
 from openenv.core.env_server.interfaces import Environment
 from openenv.core.env_server.types import State
 
-# Allow importing termdraw_rl.rewards when served from this package tree.
-_ROOT = Path(__file__).resolve().parents[3]
-_SRC = _ROOT / "src"
-if str(_SRC) not in sys.path:
-    sys.path.insert(0, str(_SRC))
-
-from termdraw_rl.rewards.assertions import score_ascii  # noqa: E402
-
 try:
-    from models import TermDrawAction, TermDrawObservation
+    from ..models import TermdrawAction, TermdrawObservation
+    from .scoring import score_ascii
 except ImportError:
-    from ..models import TermDrawAction, TermDrawObservation
+    from models import TermdrawAction, TermdrawObservation
+    from server.scoring import score_ascii
 
 
-class TermDrawEnvironment(Environment):
+class TermdrawEnvironment(Environment):
     """
     Single-turn TermDraw episode.
 
     reset(prompt=..., assertions_json=...) → observation with task prompt
-    step(TermDrawAction(ascii_diagram=...)) → structural reward, done=True
+    step(TermdrawAction(ascii_diagram=...)) → structural reward, done=True
     """
 
     SUPPORTS_CONCURRENT_SESSIONS: bool = True
@@ -45,14 +43,15 @@ class TermDrawEnvironment(Environment):
 
     def reset(
         self,
+        seed: Optional[int] = None,
+        episode_id: Optional[str] = None,
         prompt: Optional[str] = None,
         assertions_json: Optional[str] = None,
         assertions: Optional[dict[str, Any]] = None,
         task_id: Optional[str] = None,
         category: Optional[str] = None,
-        episode_id: Optional[str] = None,
         **kwargs: Any,
-    ) -> TermDrawObservation:
+    ) -> TermdrawObservation:
         if assertions is not None:
             self._assertions = dict(assertions)
         elif assertions_json is not None:
@@ -61,9 +60,7 @@ class TermDrawEnvironment(Environment):
         else:
             self._assertions = {}
 
-        # Dataset may pass chat-style prompt; keep a string for the observation.
         if isinstance(prompt, list):
-            # Prefer last user message content.
             user_bits = [
                 m.get("content", "")
                 for m in prompt
@@ -76,22 +73,25 @@ class TermDrawEnvironment(Environment):
         self._task_id = task_id
         self._category = category
         self._done = False
-        self._state = State(episode_id=episode_id or str(uuid4()), step_count=0)
+        self._state = State(
+            episode_id=episode_id if episode_id is not None else str(uuid4()),
+            step_count=0,
+        )
 
-        return TermDrawObservation(
-            prompt=self._prompt,
+        return TermdrawObservation(
+            prompt=self._prompt or "TermDraw environment ready — submit an ASCII diagram.",
             score=None,
             task_id=self._task_id,
             category=self._category,
             score_breakdown=None,
             done=False,
             reward=0.0,
-            metadata={"status": "ready"},
+            metadata={"status": "ready", "seed": seed},
         )
 
-    def step(self, action: TermDrawAction) -> TermDrawObservation:  # type: ignore[override]
+    def step(self, action: TermdrawAction) -> TermdrawObservation:  # type: ignore[override]
         if self._done:
-            return TermDrawObservation(
+            return TermdrawObservation(
                 prompt=None,
                 score=0.0,
                 task_id=self._task_id,
@@ -105,7 +105,7 @@ class TermDrawEnvironment(Environment):
         reward = float(scores["reward"])
         self._done = True
         self._state.step_count += 1
-        return TermDrawObservation(
+        return TermdrawObservation(
             prompt=None,
             score=reward,
             task_id=self._task_id,

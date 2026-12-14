@@ -1,6 +1,11 @@
-"""OpenEnv TermDraw-Bench environment."""
+# SPDX-License-Identifier: BSD-3-Clause
+"""TermDraw OpenEnv environment (scaffolded with ``openenv init``)."""
 
-from .client import TermDrawEnv
-from .models import TermDrawAction, TermDrawObservation
+from .client import TermdrawEnv
+from .models import TermdrawAction, TermdrawObservation
 
-__all__ = ["TermDrawEnv", "TermDrawAction", "TermDrawObservation"]
+__all__ = [
+    "TermdrawAction",
+    "TermdrawObservation",
+    "TermdrawEnv",
+]

@@ -1,4 +1,4 @@
-from termdraw_rl.prompts.termdraw import (
+from termdraw_rl.prompts.messages import (
     SYSTEM_PROMPT,
     TOOL_INSTRUCTION,
     build_messages,
