@@ -186,14 +186,18 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     # Fixed anchors + Round-1 @512, then any discovered k-shot FT/LoRA evals.
     # (label, root, eval_k, emphasize)
+    # Final k set is 0 / 1 / 3 only (no k=5).
+    final_ks = {0, 1, 3}
     plan: list[tuple[str, Path, int, bool]] = [
         ("Base Instruct", Path(MODELS[0]["root"]), 0, False),
+        ("Base Instruct", Path(MODELS[0]["root"]), 1, False),
         ("Base Instruct", Path(MODELS[0]["root"]), 3, False),
-        ("Base Instruct", Path(MODELS[0]["root"]), 5, False),
         ("**SFT full-FT @512** (`final/`)", Path(MODELS[1]["root"]), 0, True),
         ("**SFT LoRA @512** (`final/`)", Path(MODELS[2]["root"]), 0, True),
     ]
     for label, root, eval_k, _kind in _discover_kshot_evals(Path("outputs/lm_eval")):
+        if eval_k not in final_ks:
+            continue
         plan.append((label, root, eval_k, True))
     plan += [
         ("GRPO full-FT", Path(MODELS[3]["root"]), 0, False),
@@ -202,7 +206,7 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     lines = [
         H2H_BEGIN,
         "",
-        "### Head-to-head (verified) — structure floor vs few-shot anchor",
+        "### GSM8K scores comparison",
         "",
         "| Model | k | strict mean±std | flex mean±std | proper tags % |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -216,7 +220,7 @@ def cmd_h2h(args: argparse.Namespace) -> None:
             continue
         s, f = _mean_std(s_vals), _mean_std(f_vals)
         fmt = proper_tags(root, k)
-        k_cell = f"**{k}**" if (emphasize or k == 5) else str(k)
+        k_cell = f"**{k}**" if emphasize else str(k)
         if emphasize:
             lines.append(f"| {label} | {k_cell} | **{s}** | **{f}** | **{fmt}** |")
         else:
@@ -224,15 +228,17 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     lines += ["", f"_Auto-synced from verified `results_*.json` · seeds {seeds}_", "", H2H_END]
     block = "\n".join(lines)
 
-    # Tag-format table: base anchors + every FT/LoRA column that has answers.
-    # Columns grow automatically when new eval dirs land under outputs/lm_eval/.
+    # Format-rates table: base + every finished full fine-tune / LoRA column (k in {0,1,3}).
     tag_cols: list[tuple[str, Path, int]] = [
         ("Base k=0", Path(MODELS[0]["root"]), 0),
-        ("Base k=5", Path(MODELS[0]["root"]), 5),
+        ("Base k=1", Path(MODELS[0]["root"]), 1),
+        ("Base k=3", Path(MODELS[0]["root"]), 3),
         ("full-FT @512 k=0", Path(MODELS[1]["root"]), 0),
         ("LoRA @512 k=0", Path(MODELS[2]["root"]), 0),
     ]
     for label, root, eval_k, kind in _discover_kshot_evals(Path("outputs/lm_eval")):
+        if eval_k not in final_ks:
+            continue
         short = label.replace("**", "")
         tag_cols.append((short, root, eval_k))
     tag_cols += [
@@ -243,11 +249,10 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     tag_lines = [
         FT_TAGS_BEGIN,
         "",
-        "### Trace format — fine-tuned vs base anchors",
+        "### Response format rates",
         "",
-        "One column per finished eval with `answers_gsm8k.json`. "
-        "Round-1 FT/LoRA use **k=0** (structure floor); k-shot arms use their eval-k. "
-        "Refreshed by `uv run python scripts/sync_worklog.py h2h` after every FT/LoRA eval.",
+        "One column per finished evaluation that has `answers_gsm8k.json`. "
+        "Round-1 full fine-tune / LoRA use **k=0**; k-shot runs use their eval-k.",
         "",
         "| Pattern | " + " | ".join(lab for lab, _ in col_rates) + " |",
         "| --- | " + " | ".join("---:" for _ in col_rates) + " |",
@@ -364,7 +369,7 @@ def cmd_final_eval(args: argparse.Namespace) -> None:
             f"| Per-seed flex | {summary.get('flex_per_seed')} |",
             f"| Eval root | `{summary.get('eval_root')}` |",
             "",
-            f"_Scores only — tag counts live in the AUTO FT tags table (`sync_worklog.py h2h`)._",
+            f"_Scores only — format rates are in the response-format table above._",
             "",
             end,
         ]

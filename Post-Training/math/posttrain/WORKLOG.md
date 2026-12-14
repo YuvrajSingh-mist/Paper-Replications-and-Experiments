@@ -473,19 +473,20 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 **Train window (active):** **`max_length=2048`**, **`packing: false`**, bs=1. Covers k=2 full max 1267 and k=3 max 1519.
 
-**Docs rule:** results live in **this WORKLOG** (and `README.md` only). Sync: `uv run python scripts/sync_worklog.py h2h`.
+**Docs rule:** results live in **this WORKLOG** (and `README.md` only). Refresh score tables with `uv run python scripts/sync_worklog.py h2h`.
 
 <!-- AUTO:GSM8K_H2H -->
 
-### Head-to-head (verified) — structure floor vs few-shot anchor
+### GSM8K scores comparison
 
 | Model | k | strict mean±std | flex mean±std | proper tags % |
 | --- | ---: | ---: | ---: | ---: |
 | Base Instruct | 0 | 0.0000±0.0000 | 0.0819±0.0000 | 0.0±0.0% |
+| Base Instruct | 1 | 0.0470±0.0015 | 0.0872±0.0053 | 52.1±1.3% |
 | Base Instruct | 3 | 0.0826±0.0027 | 0.0869±0.0038 | 91.9±0.6% |
-| Base Instruct | **5** | 0.0882±0.0134 | 0.0917±0.0157 | 92.6±0.4% |
 | **SFT full-FT @512** (`final/`) | **0** | **0.1486±0.0000** | **0.1494±0.0000** | **96.6±0.0%** |
 | **SFT LoRA @512** (`final/`) | **0** | **0.1721±0.0000** | **0.1729±0.0000** | **96.8±0.0%** |
+| **full-FT k=1** | **1** | **0.1825±0.0031** | **0.1825±0.0031** | **99.2±0.2%** |
 | **full-FT k=3** | **3** | **0.1660±0.0020** | **0.1660±0.0020** | **99.6±0.1%** |
 | GRPO full-FT | 0 | — | — | — |
 | GRPO LoRA | 0 | — | — | — |
@@ -493,6 +494,30 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 
 <!-- /AUTO:GSM8K_H2H -->
+
+<!-- AUTO:FT_FULL_K1_EVAL1 -->
+
+### Final score — SFT full-FT train-k=1 · GSM8K test · **eval-k=1** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gsm8k-full-k1/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=1** (seed 7) |
+| Eval shots | **k=1** |
+| max_length | 1024 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.1825±0.0031** |
+| **flex** | **0.1825±0.0031** |
+| Per-seed strict | {'7': 0.1819560272934041, '42': 0.17968157695223655, '1234': 0.18574677786201668} |
+| Per-seed flex | {'7': 0.1819560272934041, '42': 0.17968157695223655, '1234': 0.18574677786201668} |
+| Eval root | `outputs/lm_eval/mathy-sft-full-k1-gsm8k-k1-3seeds` |
+
+_Scores only — format rates are in the response-format table above._
+
+<!-- /AUTO:FT_FULL_K1_EVAL1 -->
+
 
 <!-- AUTO:FT_FULL_K3_EVAL3 -->
 
@@ -513,25 +538,25 @@ _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 | Per-seed flex | {'7': 0.1683093252463988, '42': 0.1652767247915087, '1234': 0.1645185746777862} |
 | Eval root | `outputs/lm_eval/mathy-sft-full-k3-gsm8k-k3-3seeds` |
 
-_Scores only — tag counts live in the AUTO FT tags table (`sync_worklog.py h2h`)._
+_Scores only — format rates are in the response-format table above._
 
 <!-- /AUTO:FT_FULL_K3_EVAL3 -->
 
 
 <!-- AUTO:GSM8K_FT_TAGS -->
 
-### Trace format — fine-tuned vs base anchors
+### Response format rates
 
-One column per finished eval with `answers_gsm8k.json`. Round-1 FT/LoRA use **k=0** (structure floor); k-shot arms use their eval-k. Refreshed by `uv run python scripts/sync_worklog.py h2h` after every FT/LoRA eval.
+One column per finished evaluation that has `answers_gsm8k.json`. Round-1 full fine-tune / LoRA use **k=0**; k-shot runs use their eval-k.
 
-| Pattern | Base k=0 | Base k=5 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | 0.0±0.0% | 92.9±0.2% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
-| Both `<answer>`…`</answer>` | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
-| Proper format (reasoning **and** answer tags) | 0.0±0.0% | 92.6±0.4% | 96.6±0.0% | 96.8±0.0% | 99.6±0.1% | — | — |
-| No tags, step-by-step prose | 99.8±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
-| Opened but never closed | 0.0±0.0% | 7.2±0.3% | 3.4±0.0% | 3.2±0.0% | 0.4±0.1% | — | — |
-| Closed without opening | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Pattern | Base k=0 | Base k=1 | Base k=3 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=1 | full-FT k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both `<reasoning>`…`</reasoning>` | 0.0±0.0% | 91.6±0.6% | 93.0±0.5% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
+| Both `<answer>`…`</answer>` | 0.0±0.0% | 52.4±1.3% | 91.9±0.5% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
+| Proper format (reasoning **and** answer tags) | 0.0±0.0% | 52.1±1.3% | 91.9±0.6% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
+| No tags, step-by-step prose | 99.8±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Opened but never closed | 0.0±0.0% | 47.3±1.3% | 7.5±0.6% | 3.4±0.0% | 3.2±0.0% | 0.8±0.2% | 0.4±0.1% | — | — |
+| Closed without opening | 0.0±0.0% | 0.1±0.1% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 
@@ -591,7 +616,7 @@ _Tag counts → AUTO FT tags table above._
 
 ### Reward-format checks
 
-Same axes as `src/grpo/rewards.py`: flex / strict / proper tags. Numbers live in the **H2H** and **FT tags** AUTO tables above — do not duplicate here.
+Same axes as `src/grpo/rewards.py`: flex / strict / proper tags. Numbers live in the **GSM8K scores comparison** and **response format rates** tables above — do not duplicate here.
 
 ---
 
