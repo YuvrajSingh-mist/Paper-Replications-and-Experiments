@@ -1,11 +1,9 @@
-# OpenEnv Wordle + TRL GRPO on MPS (SmolLM2-360M).
-"""Near-direct port of huggingface/trl examples/grpo_wordle — MPS + LoRA only."""
+# TRL GRPO training entry (MPS). Prompt + env live under prompts/ and envs/.
 
 from __future__ import annotations
 
 import argparse
 import os
-import re
 from pathlib import Path
 from typing import Any
 
@@ -14,39 +12,16 @@ import yaml
 from datasets import Dataset
 from huggingface_hub import get_token
 from peft import AutoPeftModelForCausalLM, LoraConfig
-from textarena_env import TextArenaAction, TextArenaEnv
 from transformers import AutoTokenizer
 from trl import GRPOConfig, GRPOTrainer
 
-# Same system prompt + rewards as TRL examples/grpo_wordle/grpo_wordle.py
-PROMPT = """You are an expert Wordle solver with deep knowledge of English vocabulary, letter frequency patterns, and optimal guessing strategies.
-
-Follow these rules to play Wordle:
-
-1. The target is a 5-letter English word
-2. You have 6 attempts to guess the correct word
-3. After each guess, you receive color-coded feedback:
-   - GREEN (G): Letter is correct and in the correct position
-   - YELLOW (Y): Letter is in the word but in the wrong position
-   - GRAY (X): Letter is not in the word at all
-4. All guesses must be valid 5-letter English words
-5. You cannot reuse a word you've already guessed
-6. Use the tool `guess` to make a guess.
-"""
-
-FEEDBACK = re.compile(r"Feedback:\n([A-Z ]+)\n([GYX ]+)")
-
-
-def reward_win(environments, **kwargs) -> list[float]:
-    return [1.0 + 0.5 * (1 - env.num_guesses / 6) if env.won else 0.0 for env in environments]
-
-
-def reward_partial(environments, **kwargs) -> list[float]:
-    return [0.0 if env.won else 0.1 * env.best_greens for env in environments]
-
-
-def reward_invalid(environments, **kwargs) -> list[float]:
-    return [-0.1 * env.invalid_moves for env in environments]
+from agentic_rl.envs.wordle import (
+    make_wordle_factory,
+    reward_invalid,
+    reward_partial,
+    reward_win,
+)
+from agentic_rl.prompts.wordle import WORDLE_PROMPT
 
 
 def _load_config(path: Path) -> dict[str, Any]:
@@ -61,7 +36,7 @@ def _apply_mps_env() -> None:
 
 
 def _tokenizer_with_tools(model_name: str, root: Path) -> AutoTokenizer:
-    """SmolLM2 stock template cannot render tool_calls; TRL needs a tools ChatML."""
+    """SmolLM2 stock chat format cannot render tool_calls; load tools ChatML."""
     tok = AutoTokenizer.from_pretrained(model_name)
     template_path = root / "templates" / "chatml_tools.jinja"
     tok.chat_template = template_path.read_text()
@@ -101,7 +76,6 @@ def main(argv: list[str] | None = None) -> None:
         output_dir = root / output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Continue the SFT LoRA when starting from an adapter dir; else attach a fresh LoRA.
     is_adapter = (Path(model_name) / "adapter_config.json").is_file()
     peft_config = None
     if not is_adapter:
@@ -122,58 +96,14 @@ def main(argv: list[str] | None = None) -> None:
     g = cfg["grpo"]
     max_steps = args.max_steps if args.max_steps is not None else int(g.get("max_steps", 20))
 
-    # --- TRL environment_factory (same shape as examples/grpo_wordle) ---
-    class WordleEnv:
-        def __init__(self):
-            self.client = TextArenaEnv(base_url=env_url, headers=headers).sync()
-
-        def reset(self, **kwargs) -> str | None:
-            self.client.close()
-            self.client = TextArenaEnv(base_url=env_url, headers=headers).sync()
-            result = self.client.reset()
-            self._last_full_feedback = result.observation.messages[0].content
-            self.done = False
-            self.won = False
-            self.num_guesses = 0
-            self.best_greens = 0
-            self.invalid_moves = 0
-            return self._last_full_feedback
-
-        def guess(self, guess: str) -> str:
-            """
-            Make a guess in the Wordle environment.
-
-            Args:
-                guess: The guessed word, formatted as '[abcde]'
-
-            Returns:
-                The feedback message from the environment.
-            """
-            if self.done:
-                raise ValueError("Game over.")
-            result = self.client.step(TextArenaAction(message=guess))
-            _full_feedback = result.observation.messages[0].content
-            feedback = _full_feedback[len(self._last_full_feedback) :]
-            self._last_full_feedback = _full_feedback
-            if "invalid move" in feedback.lower():
-                self.invalid_moves += 1
-            else:
-                self.num_guesses += 1
-                match = FEEDBACK.search(feedback)
-                if match:
-                    self.best_greens = max(self.best_greens, match.group(2).count("G"))
-                self.won = bool(result.done and (result.reward or 0) >= 1.0)
-            self.done = bool(result.done)
-            return feedback
-
     dataset = Dataset.from_dict(
-        {"prompt": [[{"role": "user", "content": PROMPT}]] * max(max_steps * 4, 16)}
+        {"prompt": [[{"role": "user", "content": WORDLE_PROMPT}]] * max(max_steps * 4, 16)}
     )
 
     train_args = GRPOConfig(
         output_dir=str(output_dir),
         seed=int(cfg.get("seed", 42)),
-        use_vllm=False,  # MPS: transformers generate on-device
+        use_vllm=False,
         report_to="none",
         log_completions=bool(g.get("log_completions", True)),
         num_completions_to_print=int(g.get("num_completions_to_print", 1)),
@@ -201,7 +131,6 @@ def main(argv: list[str] | None = None) -> None:
     tok_source = model_name
     model_obj: Any = model_name
     if is_adapter:
-        # Adapter-only dirs need Peft load (base id is inside adapter_config.json).
         model_obj = AutoPeftModelForCausalLM.from_pretrained(model_name)
         tok_source = model_name
 
@@ -216,7 +145,7 @@ def main(argv: list[str] | None = None) -> None:
         "reward_funcs": [reward_win, reward_partial, reward_invalid],
         "train_dataset": dataset,
         "args": train_args,
-        "environment_factory": WordleEnv,
+        "environment_factory": make_wordle_factory(env_url, headers),
     }
     if peft_config is not None:
         trainer_kwargs["peft_config"] = peft_config

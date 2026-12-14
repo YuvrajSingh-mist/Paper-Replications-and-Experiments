@@ -27,12 +27,14 @@ Echo’s earlier `openenv-core` install failure was a **stale package rename** (
 ```
 configs/sft_wordle.yaml
 configs/grpo_wordle.yaml
+src/agentic_rl/prompts/     # task text (Wordle)
+src/agentic_rl/envs/         # OpenEnv factory + rewards
 src/agentic_rl/train_sft.py
-src/agentic_rl/train_grpo.py
+src/agentic_rl/train_grpo.py # training only
 templates/chatml_tools.jinja
 scripts/train_sft.sh
 scripts/train_grpo.sh
-scripts/run_full.sh      # SFT → GRPO
+scripts/run_full.sh          # SFT → GRPO
 ```
 
 ## Full run (mini3)
