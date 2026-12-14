@@ -127,6 +127,8 @@ api.upload_folder(
     repo_id=model_repo,
     repo_type="model",
     commit_message=f"{model_repo} final/ (train-k={k})",
+    # Trainer/ensure_best may leave optimizer/scheduler in final/; keep Hub lean.
+    ignore_patterns=["*.pt", "rng_state*", "trainer_state.json", "scheduler.pt"],
 )
 print(f"model → https://huggingface.co/{model_repo}")
 
@@ -193,12 +195,15 @@ except Exception as e:
 print(f"artifacts → https://huggingface.co/datasets/{data_repo}/tree/main/{prefix}")
 PY
 
-# lm_eval tree
+# lm_eval shards (push_single_run expects one seed dir, not the parent)
 if [[ -d "$EVAL_OUT" ]]; then
-  echo "[$(ts)] uploading lm_eval ${EVAL_OUT}"
+  echo "[$(ts)] uploading lm_eval shards under ${EVAL_OUT}"
   uv run python -c "
+from pathlib import Path
 from eval.artifacts import push_single_run
-print(push_single_run('${EVAL_OUT}', repo_id='${HUB_DATA}'))
+root = Path('${EVAL_OUT}')
+for shard in sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith('gsm8k-')):
+    print(push_single_run(shard, repo_id='${HUB_DATA}'))
 " || true
 fi
 

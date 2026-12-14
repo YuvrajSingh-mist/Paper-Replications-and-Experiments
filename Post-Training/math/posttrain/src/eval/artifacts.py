@@ -206,7 +206,7 @@ def push_lm_eval_root(
 
 
 def push_single_run(
-    run_dir: Path,
+    run_dir: Path | str,
     *,
     repo_id: str | None = None,
     private: bool = False,
@@ -215,6 +215,7 @@ def push_single_run(
 
     Returns Hub URL, or ``None`` if upload is disabled / skipped.
     """
+    run_dir = Path(run_dir)
     repo = repo_id or _repo_id()
     if not repo:
         logger.info("hf_eval_dataset unset — skip Hub upload")

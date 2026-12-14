@@ -10,8 +10,13 @@ FEWSHOT_SEED="${FEWSHOT_SEED:-7}"
 MAX_LENGTH="${MAX_LENGTH:?set MAX_LENGTH}"
 EVAL_K="${EVAL_K:-$K}"
 STAGE="${STAGE:-all}"
-OPTUNA_OUT="${OPTUNA_OUT:-outputs/optuna/sft-lora-k${K}}"
+# Match Optuna --output-root naming (sft-gsm8k-lora-k*); keep legacy symlink fallback.
+OPTUNA_OUT="${OPTUNA_OUT:-outputs/optuna/sft-gsm8k-lora-k${K}}"
 BEST_JSON="${BEST_JSON:-${OPTUNA_OUT}/best.json}"
+if [[ ! -e "$OPTUNA_OUT" && -d "outputs/optuna/sft-lora-k${K}" ]]; then
+  OPTUNA_OUT="outputs/optuna/sft-lora-k${K}"
+  BEST_JSON="${OPTUNA_OUT}/best.json"
+fi
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 SFT_CONFIG="${SFT_CONFIG:-${FLAG_DIR}/sft_lora_k${K}_train.yaml}"
 SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full-k${K}}"
