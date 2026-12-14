@@ -33,7 +33,6 @@ templates/chatml_tools.jinja
 scripts/train_sft.sh
 scripts/train_grpo.sh
 scripts/run_full.sh      # SFT → GRPO
-scripts/smoke_mps.sh
 ```
 
 ## Full run (mini3)

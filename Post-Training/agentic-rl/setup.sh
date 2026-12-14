@@ -24,6 +24,7 @@ uv sync
 
 echo
 echo "ready:"
-echo "  ./scripts/smoke_mps.sh"
+echo "  ./scripts/train_sft.sh"
 echo "  ./scripts/train_grpo.sh --max-steps 5"
+echo "  ./scripts/run_full.sh"
 echo "  uv run python -c 'import torch; print(torch.backends.mps.is_available())'"
