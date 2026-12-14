@@ -9,6 +9,12 @@ env:
   url: http://127.0.0.1:8000
   auto_start: true
 
+# TermDraw-Bench GEval (structural + semantic). Needs OPENAI_API_KEY or ANTHROPIC_API_KEY.
+geval:
+  provider: openai
+  model: gpt-5.4
+  num_judgments: 1
+
 lora:
   r: 16
   alpha: 32

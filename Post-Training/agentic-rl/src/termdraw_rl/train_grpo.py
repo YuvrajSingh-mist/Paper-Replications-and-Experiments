@@ -136,6 +136,13 @@ def main(argv: list[str] | None = None) -> None:
 
     env_cfg = cfg.get("env") or {}
     env_url = args.env_url or env_cfg.get("url") or "http://127.0.0.1:8000"
+    gval = cfg.get("geval") or {}
+    if gval.get("provider"):
+        os.environ["TERMDRAW_GEVAL_PROVIDER"] = str(gval["provider"])
+    if gval.get("model"):
+        os.environ["TERMDRAW_GEVAL_MODEL"] = str(gval["model"])
+    if gval.get("num_judgments") is not None:
+        os.environ["TERMDRAW_GEVAL_NUM_JUDGMENTS"] = str(gval["num_judgments"])
     auto_start = (not args.no_auto_env) and bool(env_cfg.get("auto_start", True))
     env_proc = _ensure_env_server(root, env_url, auto_start)
 

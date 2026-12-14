@@ -9,31 +9,29 @@ tags:
   - openenv
   - termdraw
   - ascii
+  - geval
 ---
 
 # TermDraw OpenEnv
 
-Single-turn ASCII diagram environment for [TermDraw-Bench](https://yuvrajsingh-mist.github.io/ASCIITermDraw-Benchmark/).
+Single-turn ASCII diagram env for [TermDraw-Bench](https://yuvrajsingh-mist.github.io/ASCIITermDraw-Benchmark/).
 
-Scaffolded with `openenv init termdraw_env`, then customized:
+Scaffolded with `openenv init termdraw_env`. Rewards match the benchmark GEval path:
 
-- `reset(prompt=..., assertions_json=...)` → task observation
-- `step(TermdrawAction(ascii_diagram=...))` → structural reward in `[0, 1]`, `done=True`
+1. Playwright-render candidate ASCII → PNG  
+2. Multimodal judge (OpenAI / Anthropic) returns `structural_observations` + `semantics`  
+3. Harness computes **structural** score (all-or-nothing assertion checks)  
+4. Uses judge **semantics_score**  
+5. `geval_score = structural + semantics` ∈ `[0, 2]` (same as the site)
 
-## Local (no deploy required)
+## Local
 
 ```bash
 cd envs/termdraw_env
 uv sync
+cd server/geval && npm install && npx playwright install chromium && cd ../..
+export OPENAI_API_KEY=...   # or ANTHROPIC_API_KEY
 uv run --project . server
 ```
 
-```python
-from termdraw_env import TermdrawAction, TermdrawEnv
-
-with TermdrawEnv(base_url="http://localhost:8000").sync() as client:
-    client.reset(prompt="Draw Browser -> CDN", assertions_json='{"required_labels":["Browser","CDN"],"required_edges":[{"from":"Browser","to":"CDN"}]}')
-    print(client.step(TermdrawAction(ascii_diagram="[Browser]-->[CDN]")).reward)
-```
-
-Optional: `openenv validate --level static --skip-build` then `openenv push` to a Space.
+Optional: `openenv push` to deploy a Space.

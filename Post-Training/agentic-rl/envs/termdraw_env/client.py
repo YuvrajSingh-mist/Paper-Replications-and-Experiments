@@ -34,6 +34,8 @@ class TermdrawEnv(EnvClient[TermdrawAction, TermdrawObservation, State]):
         observation = TermdrawObservation(
             prompt=obs_data.get("prompt"),
             score=obs_data.get("score"),
+            structural_score=obs_data.get("structural_score"),
+            semantics_score=obs_data.get("semantics_score"),
             task_id=obs_data.get("task_id"),
             category=obs_data.get("category"),
             score_breakdown=obs_data.get("score_breakdown"),

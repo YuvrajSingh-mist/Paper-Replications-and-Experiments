@@ -3,11 +3,8 @@
   "reset": {
     "episode_id": "termdraw_env-smoke",
     "seed": 0,
-    "prompt": "Draw an ASCII diagram with boxes Browser and CDN connected by an arrow.",
-    "assertions_json": "{\"required_labels\":[\"Browser\",\"CDN\"],\"required_edges\":[{\"from\":\"Browser\",\"to\":\"CDN\"}],\"forbidden_labels\":[]}"
+    "prompt": "Draw Browser connected to CDN.",
+    "assertions_json": "{\"required_labels\":[\"Browser\",\"CDN\"],\"entity_count\":2,\"required_edges\":[{\"from\":\"Browser\",\"to\":\"CDN\"}],\"required_edge_labels\":[],\"preserved_elements\":[]}"
   },
-  "actions": [
-    {"ascii_diagram": "[Browser]-->[CDN]"},
-    {"ascii_diagram": "Browser only"}
-  ]
+  "actions": []
 }

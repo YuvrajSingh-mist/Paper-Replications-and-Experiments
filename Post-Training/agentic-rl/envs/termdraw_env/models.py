@@ -10,7 +10,7 @@ from pydantic import Field
 
 
 class TermdrawAction(Action):
-    """Submit a final ASCII diagram for scoring."""
+    """Submit a final ASCII diagram for TermDraw-Bench GEval scoring."""
 
     ascii_diagram: str = Field(
         ...,
@@ -27,11 +27,19 @@ class TermdrawObservation(Observation):
     )
     score: Optional[float] = Field(
         default=None,
-        description="Structural assertion reward in [0, 1].",
+        description="geval_score = structural + semantics in [0, 2].",
+    )
+    structural_score: Optional[float] = Field(
+        default=None,
+        description="Harness structural score in [0, 1] (all-or-nothing assertion checks).",
+    )
+    semantics_score: Optional[float] = Field(
+        default=None,
+        description="Judge semantics_score in [0, 1].",
     )
     task_id: Optional[str] = Field(default=None, description="TermDraw task id.")
     category: Optional[str] = Field(default=None, description="Task category.")
     score_breakdown: Optional[dict[str, Any]] = Field(
         default=None,
-        description="Per-component assertion scores.",
+        description="Full GEval breakdown (components, reason, provider).",
     )

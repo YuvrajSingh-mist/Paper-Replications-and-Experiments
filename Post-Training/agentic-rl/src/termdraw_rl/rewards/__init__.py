@@ -1,3 +1,3 @@
-from .assertions import score_ascii, structural_reward
+from .assertions import score_candidate_geval, structural_score_from_assertions
 
-__all__ = ["score_ascii", "structural_reward"]
+__all__ = ["score_candidate_geval", "structural_score_from_assertions"]

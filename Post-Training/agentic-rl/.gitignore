@@ -12,3 +12,5 @@ dist/
 build/
 .cache/
 uv.lock
+node_modules/
+outputs/tasks_cache/

@@ -49,9 +49,16 @@ def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -
 
             self.client.reset(
                 prompt=prompt,
+                task_prompt=kwargs.get("task_prompt") or prompt,
                 assertions_json=assertions_json,
                 task_id=kwargs.get("task_id"),
                 category=kwargs.get("category"),
+                task_dir=kwargs.get("task_dir"),
+                vlm_judge_prompt=kwargs.get("vlm_judge_prompt"),
+                reference_ascii=kwargs.get("reference_ascii"),
+                reference_png_path=kwargs.get("reference_png_path"),
+                source_ascii=kwargs.get("source_ascii"),
+                source_png_path=kwargs.get("source_png_path"),
             )
             self.reward = 0.0
             self.done = False

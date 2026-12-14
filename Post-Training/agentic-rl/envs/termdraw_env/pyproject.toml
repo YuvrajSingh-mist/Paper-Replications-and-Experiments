@@ -7,21 +7,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "openenv-termdraw_env"
 version = "0.1.0"
-description = "Termdraw Env environment for OpenEnv"
+description = "TermDraw-Bench OpenEnv environment with official GEval scoring"
 requires-python = ">=3.10"
 dependencies = [
-    # Core OpenEnv runtime (provides FastAPI server + HTTP client types)
-    # install from github
-    # "openenv @ git+https://github.com/openenv/OpenEnv.git",
     "openenv>=0.2.2",
-    # Environment-specific dependencies
-    # Add all dependencies needed for your environment here
-    # Examples:
-    # "numpy>=1.19.0",
-    # "torch>=2.0.0",
-    # "gymnasium>=0.29.0",
-    # "openspiel>=1.0.0",
-    # "smolagents>=1.22.0,<2",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.24.0",
+    "requests>=2.32.0",
+    "pydantic>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -31,11 +24,12 @@ dev = [
 ]
 
 [project.scripts]
-# Server entry point - enables running via: uv run --project . server
-# or: python -m termdraw_env.server.app
 server = "termdraw_env.server.app:main"
 
 [tool.setuptools]
 include-package-data = true
-packages = ["termdraw_env", "termdraw_env.server"]
-package-dir = { "termdraw_env" = ".", "termdraw_env.server" = "server" }
+packages = ["termdraw_env", "termdraw_env.server", "termdraw_env.server.geval"]
+package-dir = { "termdraw_env" = ".", "termdraw_env.server" = "server", "termdraw_env.server.geval" = "server/geval" }
+
+[tool.setuptools.package-data]
+"termdraw_env.server.geval" = ["*.mjs", "*.txt", "package.json"]
