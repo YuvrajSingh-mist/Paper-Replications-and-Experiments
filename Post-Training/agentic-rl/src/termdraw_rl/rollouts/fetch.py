@@ -13,6 +13,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from termdraw_rl.data.prepare import load_tasks
 from termdraw_rl.envs.termdraw import TermDrawEnv
+from termdraw_rl.prompts.termdraw import build_messages
 
 
 def _pick_device() -> str:
@@ -54,7 +55,7 @@ def main(argv: list[str] | None = None) -> None:
     with out.open("w", encoding="utf-8") as f:
         for t in tasks:
             prompt = env.reset(t)
-            messages = [{"role": "user", "content": prompt}]
+            messages = build_messages(t)
             text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
             inputs = tok(text, return_tensors="pt").to(device)
             with torch.no_grad():

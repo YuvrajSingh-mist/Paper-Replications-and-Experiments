@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from termdraw_rl.prompts.termdraw import build_user_prompt
 from termdraw_rl.rewards.assertions import score_ascii
 
 
@@ -33,7 +34,7 @@ class TermDrawEnv:
     def reset(self, task: dict[str, Any], **kwargs) -> str:
         self.task = task
         self.done = False
-        return task["prompt"]
+        return build_user_prompt(task)
 
     def step(self, ascii_diagram: str) -> StepResult:
         if self.task is None:

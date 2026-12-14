@@ -11,6 +11,8 @@ from typing import Any
 from datasets import Dataset
 from huggingface_hub import hf_hub_download
 
+from termdraw_rl.prompts.termdraw import build_messages
+
 HF_DATASET = "YuvrajSingh9886/asciitermdraw-bench-public"
 
 # Website / HF layout: category/difficulty/task_id/
@@ -80,15 +82,12 @@ def load_tasks(
 
 
 def tasks_to_sft_dataset(tasks: list[dict[str, Any]]) -> Dataset:
-    """Chat SFT rows: user=prompt, assistant=reference ASCII."""
+    """Chat SFT rows: system+user prompt, assistant=reference ASCII."""
     messages = []
     for t in tasks:
         messages.append(
             {
-                "messages": [
-                    {"role": "user", "content": t["prompt"]},
-                    {"role": "assistant", "content": t["reference_ascii"].rstrip() + "\n"},
-                ],
+                "messages": build_messages(t, assistant=t["reference_ascii"]),
                 "task_id": t["task_id"],
                 "category": t["category"],
                 "difficulty": t["difficulty"],
@@ -99,13 +98,13 @@ def tasks_to_sft_dataset(tasks: list[dict[str, Any]]) -> Dataset:
 
 
 def tasks_to_grpo_dataset(tasks: list[dict[str, Any]], repeats: int = 1) -> Dataset:
-    """GRPO rows: chat prompt + assertion payload for the reward fn."""
+    """GRPO rows: chat prompt (system+user) + assertion payload for the reward fn."""
     rows = []
     for _ in range(max(1, repeats)):
         for t in tasks:
             rows.append(
                 {
-                    "prompt": [{"role": "user", "content": t["prompt"]}],
+                    "prompt": build_messages(t),
                     "task_id": t["task_id"],
                     "category": t["category"],
                     "difficulty": t["difficulty"],
