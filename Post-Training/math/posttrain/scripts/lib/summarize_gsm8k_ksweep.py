@@ -155,8 +155,12 @@ def write_summary(root: Path, by_k: dict[int, dict[str, list]], model: str) -> N
             f"flex {_mean_std(by_k[best_k]['flex'])})."
         )
         lines.append("")
-    (root / "SUMMARY.md").write_text("\n".join(lines) + "\n")
-    print(f"wrote {root / 'SUMMARY.md'}")
+    # Prefer WORKLOG only (no extra SUMMARY.md). Print block for copy/sync.
+    text = "\n".join(lines) + "\n"
+    print(text)
+    out = root / "summary_block.txt"
+    out.write_text(text)
+    print(f"wrote {out} (paste into WORKLOG.md — do not add new .md files)", file=__import__("sys").stderr)
 
 
 def main() -> None:

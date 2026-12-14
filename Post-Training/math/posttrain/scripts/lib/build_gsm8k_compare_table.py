@@ -23,17 +23,17 @@ MODELS = [
     },
     {
         "key": "sft_full",
-        "label": "SFT full-FT (best ckpt)",
+        "label": "SFT full-FT @512 (best ckpt)",
         "root": "outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds",
         "checkpoint": "outputs/sft-gsm8k-full/final",
-        "notes": "load_best_model_at_end → ep1 eval_loss=0.4695",
+        "notes": "load_best_model_at_end → ep1 eval_loss=0.4695; k=0 only",
     },
     {
         "key": "sft_lora",
         "label": "SFT LoRA (best ckpt)",
         "root": "outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds",
         "checkpoint": "outputs/sft-lora-gsm8k-full/final",
-        "notes": "Optuna best lr≈2.61e-4 r=16 α=128; eval after train",
+        "notes": "Optuna best lr≈2.61e-4 r=16 α=128; eval k=0",
     },
     {
         "key": "grpo_full",

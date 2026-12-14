@@ -1,50 +1,43 @@
-# TRL SFT on GSM8K — full-model FT (Mac Mini / MPS).
-# LR from Optuna Round-1 best (trial 3 ≈ 1.575e-4).
+# TRL SFT on GSM8K — full-FT or LoRA (toggle lora.enabled).
+# Edit fields here — do not fork YAMLs per experiment.
+# Optuna: configs/sft_optuna.yaml (+ CLI --num-fewshot / --lora / --auto-study-paths).
+# Ask before changing max_length.
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
-output_dir: outputs/sft-gsm8k-full
-seed: 42                        # Trainer seed + data_seed + PYTHONHASHSEED (via train_sft.sh)
-# LoRA lives in configs/sft_lora.yaml (and sft_lora_optuna.yaml). Full-FT has no lora: block.
-
-# Hub model id after train: YuvrajSingh9886/mathy-sft
+output_dir: outputs/sft-gsm8k-full-k3
+seed: 42
 hub_model_id: YuvrajSingh9886/mathy-sft
-# On success, train_sft.sh chains scripts/after_sft.sh (Hub + LoRA Optuna).
-# Do not gate this on tmux death or in-repo notify — see watch_after_sft.sh.
-after_sft: true
-
-
+after_sft: false
 tracking:
   backend: trackio
   project: mathy-sft
-  run_name: sft-full-gsm8k-lr1.58e-4
+  run_name: sft-full-gsm8k-k3-seed7
   space_id: YuvrajSingh9886/mathy-trackio
   also_wandb: false
-
 wandb:
   project: mathy-sft
   entity: null
-  run_name: sft-full-gsm8k-lr1.58e-4
+  run_name: sft-full-gsm8k-k3-seed7
   base_url: https://api.wandb.ai
-
 data:
   dataset_name: openai/gsm8k
   subset: main
   train_split: train
   eval_split: test
   max_train_samples: null
-  max_eval_samples: null          # full GSM8K test (n=1319)
-
+  max_eval_samples: null
+  num_fewshot: 0
+  fewshot_seed: 7
 train:
-  learning_rate: 1.575e-4         # Optuna best ≈ 1.575132e-4
-  optim: adamw_torch_fused        # MPS fused AdamW (faster optim.step than default)
-  # packing fills max_length=512 → ~2–3× memory vs unpacked; bs=4 OOM'd ~step 25 on 16GB
-  per_device_train_batch_size: 2
-  per_device_eval_batch_size: 2
-  gradient_accumulation_steps: 1
+  learning_rate: 0.0001575
+  optim: adamw_torch_fused
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 2
   num_train_epochs: 4
   logging_steps: 10
   logging_first_step: true
   log_level: info
-  eval_strategy: epoch            # full test pass each epoch
+  eval_strategy: epoch
   save_strategy: epoch
   save_total_limit: 2
   load_best_model_at_end: true
@@ -52,8 +45,8 @@ train:
   greater_is_better: false
   early_stopping_patience: 2
   early_stopping_threshold: 0.0
-  max_length: 512
-  packing: true                   # pack short GSM8K chats into max_length for throughput
+  max_length: 2048
+  packing: false
   assistant_only_loss: true
   gradient_checkpointing: true
   dataloader_pin_memory: false
@@ -61,5 +54,19 @@ train:
   bf16: true
   fp16: false
   pad_to_multiple_of: 64
-  # HF: log train_runtime + train_tokens_per_second each logging step (Trackio throughput)
   include_num_input_tokens_seen: non_padding
+lora:
+  enabled: false
+  r: 16
+  alpha: 128
+  dropout: 0.05
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+  hub_model_id: YuvrajSingh9886/mathy-sft-lora
+  tracking_project: mathy-sft-lora

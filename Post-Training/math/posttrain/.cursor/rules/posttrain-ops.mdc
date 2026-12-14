@@ -3,6 +3,11 @@ description: Posttrain ops — tmux for durable jobs; keep file purpose docs
 alwaysApply: true
 ---
 
+# Models (locked)
+
+- **Active line:** `HuggingFaceTB/SmolLM2-360M-Instruct` → `mathy-sft` / `mathy-grpo`.
+- **Second line (next, after SmolLM2 arms):** `google/gemma-3-270m-it` — ~270M, no official GRPO; same SFT→GRPO GSM8K story. Do not swap to Qwen2.5 (series uses GRPO).
+
 # Durable runs
 
 Launch eval sweeps, SFT, Optuna, GRPO, and vLLM workers with `tmux new-session -d -s <name>`. `after_ksweep.sh` already starts Optuna in `tmux sft-optuna` and `optuna-monitor`. Do not leave these only in a Cursor-attached shell.

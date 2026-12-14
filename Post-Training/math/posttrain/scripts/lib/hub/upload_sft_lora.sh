@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # After full-data LoRA SFT: push adapter to mathy-sft-lora + artifacts under Mathy/sft/lora/.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 
 SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full}"
@@ -77,7 +77,7 @@ PY
 
 # Refresh Trackio export for LoRA project if DB exists
 if [[ -f "${HOME}/.cache/huggingface/trackio/mathy-sft-lora.db" ]]; then
-  PROJECTS='mathy-sft-lora' OUT_ROOT=outputs/trackio-export-lora bash scripts/upload_trackio.sh || true
+  PROJECTS='mathy-sft-lora' OUT_ROOT=outputs/trackio-export-lora bash scripts/hub.sh trackio || true
 fi
 
 _notify 'LoRA SFT uploaded' 'Hub mathy-sft-lora + Mathy/sft/lora ready'

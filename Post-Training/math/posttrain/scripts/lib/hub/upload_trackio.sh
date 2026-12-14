@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Export local Trackio SQLite projects (metrics + PNG charts) → Mathy/trackio/ on Hub.
 #
-#   ./scripts/upload_trackio.sh
-#   PROJECTS='mathy-sft mathy-sft-lora-optuna' ./scripts/upload_trackio.sh
+#   ./scripts/hub.sh trackio
+#   PROJECTS='mathy-sft mathy-sft-lora-optuna' ./scripts/hub.sh trackio
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 
 export HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"

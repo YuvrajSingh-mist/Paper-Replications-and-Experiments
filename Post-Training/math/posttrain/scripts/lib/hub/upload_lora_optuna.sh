@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push LoRA Optuna Round-1 artifacts into Mathy/optuna/sft-lora-hpo/
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 uv run python - <<'PY'
 from pathlib import Path

@@ -16,7 +16,8 @@ _notify() {
 SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full}"
 HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft}"
 HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"
-LORA_CONFIG="${LORA_CONFIG:-configs/sft_lora_optuna.yaml}"
+LORA_CONFIG="${LORA_CONFIG:-configs/sft_optuna.yaml}"
+LORA_SWEEP_FLAGS="${LORA_SWEEP_FLAGS:---lora --study-tag lora}"
 
 mkdir -p outputs/optuna "$SFT_OUT"
 # Single-flight vs train_sft AFTER_SFT + watch_after_sft
@@ -84,12 +85,12 @@ PY
 tmux kill-session -t sft-lora-optuna 2>/dev/null || true
 tmux new-session -d -s sft-lora-optuna "cd '${ROOT}' && \
   mkdir -p outputs/optuna && \
-  (CONFIG='${LORA_CONFIG}' ./run.sh sweep 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \
+  (CONFIG='${LORA_CONFIG}' ./run.sh sweep ${LORA_SWEEP_FLAGS} 2>&1 | tee outputs/optuna/sft-lora-hpo-console.log); \
   EC=\${PIPESTATUS[0]}; \
   if [ \$EC -eq 0 ]; then \
     if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna done' 'Uploading…'; \
     elif [ -x \"\$HOME/.local/bin/posttrain-notify\" ]; then \"\$HOME/.local/bin/posttrain-notify\" 'LoRA Optuna done' 'Uploading…'; fi; \
-    bash scripts/upload_lora_optuna.sh; \
+    bash scripts/hub.sh lora-optuna; \
     if command -v posttrain-notify >/dev/null 2>&1; then posttrain-notify 'LoRA Optuna uploaded' 'Hub ready'; \
     elif [ -x \"\$HOME/.local/bin/posttrain-notify\" ]; then \"\$HOME/.local/bin/posttrain-notify\" 'LoRA Optuna uploaded' 'Hub ready'; fi; \
   else \

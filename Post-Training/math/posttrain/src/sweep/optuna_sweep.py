@@ -106,6 +106,27 @@ def _run_sft_trial(
     trial_epochs_f = float(trial_epochs) if trial_epochs is not None else None
 
     cfg = _apply_sft_search_params(base, params)
+    if trial_cfg.get("_force_lora"):
+        lora = dict(cfg.get("lora") or {})
+        lora["enabled"] = True
+        cfg = {**cfg, "lora": lora}
+        if lora.get("hub_model_id"):
+            cfg["hub_model_id"] = lora["hub_model_id"]
+        if lora.get("tracking_project"):
+            tracking = dict(cfg.get("tracking") or {})
+            tracking["project"] = lora["tracking_project"]
+            cfg["tracking"] = tracking
+    # Optional per-study train/data knobs without forking sft.yaml
+    overrides = trial_cfg.get("train_overrides") or {}
+    if overrides:
+        train = dict(cfg.get("train") or {})
+        train.update(overrides)
+        cfg = {**cfg, "train": train}
+    data_overrides = trial_cfg.get("data_overrides") or {}
+    if data_overrides:
+        data = dict(cfg.get("data") or {})
+        data.update(data_overrides)
+        cfg = {**cfg, "data": data}
     lr = params.get("learning_rate")
     return train_from_config(
         cfg,
@@ -329,15 +350,126 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
     return study
 
 
+def _apply_cli_overrides(sweep_cfg: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    """Patch study/trial for next-run launches without forking YAML mid-parallel jobs.
+
+    Live studies already loaded their YAML at start — these flags are for *new* runs:
+    one shared tree on both Minis; each machine picks study via CONFIG=… and/or flags.
+    Separate study.name / .db / output_root so TPE + rsync never mix arms.
+    """
+    if args.n_trials is not None:
+        sweep_cfg.setdefault("study", {})["n_trials"] = args.n_trials
+    if args.base_config is not None:
+        sweep_cfg["base_config"] = str(args.base_config)
+
+    trial = sweep_cfg.setdefault("trial", {})
+    data_ov = dict(trial.get("data_overrides") or {})
+    if args.num_fewshot is not None:
+        data_ov["num_fewshot"] = int(args.num_fewshot)
+    if args.fewshot_seed is not None:
+        data_ov["fewshot_seed"] = int(args.fewshot_seed)
+    if data_ov:
+        trial["data_overrides"] = data_ov
+
+    train_ov = dict(trial.get("train_overrides") or {})
+    if getattr(args, "max_length", None) is not None:
+        train_ov["max_length"] = int(args.max_length)
+    if getattr(args, "packing", None) is not None:
+        train_ov["packing"] = bool(args.packing)
+    if getattr(args, "batch_size", None) is not None:
+        train_ov["per_device_train_batch_size"] = int(args.batch_size)
+        train_ov["per_device_eval_batch_size"] = int(args.batch_size)
+    if getattr(args, "grad_accum", None) is not None:
+        train_ov["gradient_accumulation_steps"] = int(args.grad_accum)
+    if train_ov:
+        trial["train_overrides"] = train_ov
+
+    if getattr(args, "lora", False):
+        # Merge optional search_lora into search; force peft on in each trial.
+        search = dict(sweep_cfg.get("search") or {})
+        for name, space in (sweep_cfg.get("search_lora") or {}).items():
+            search.setdefault(name, space)
+        search.setdefault("lora_r", {"type": "categorical", "choices": [8, 16, 32, 64]})
+        search.setdefault("lora_alpha", {"type": "categorical", "choices": [16, 32, 64, 128]})
+        sweep_cfg["search"] = search
+        trial["_force_lora"] = True
+        track = sweep_cfg.setdefault("tracking", {})
+        track.setdefault("project", "mathy-sft-lora-optuna")
+        trial.setdefault("trackio_project", track.get("project", "mathy-sft-lora-optuna"))
+        if not args.study_tag and args.study_name is None:
+            args.study_tag = "lora"
+
+    study = sweep_cfg.setdefault("study", {})
+    k = data_ov.get("num_fewshot")
+    # Optional tag: rewrite study identity so k=3 vs k=4 (or lora) don't share a DB.
+    if args.study_tag:
+        tag = str(args.study_tag).strip().replace(" ", "-")
+        base_name = str(study.get("name") or "sft-optuna")
+        # Avoid double-tagging if name already ends with the tag.
+        if not base_name.endswith(tag):
+            study["name"] = f"{base_name}-{tag}"
+        root = Path(str(trial.get("output_root") or f"outputs/optuna/{study['name']}"))
+        trial["output_root"] = str(root.parent / f"{root.name.rstrip('/')}-{tag}" if not root.name.endswith(tag) else root)
+        storage = str(study.get("storage") or f"outputs/optuna/{study['name']}.db")
+        if storage.endswith(".db") and not Path(storage).stem.endswith(tag):
+            study["storage"] = str(Path(storage).with_name(f"{Path(storage).stem}-{tag}.db"))
+    elif k is not None and args.auto_study_paths:
+        tag = f"k{int(k)}"
+        seed = data_ov.get("fewshot_seed", 7)
+        study["name"] = f"sft-gsm8k-lr-bs1-bf16-sub2k-{tag}-seed{seed}"
+        study["storage"] = f"outputs/optuna/sft-gsm8k-lr-{tag}.db"
+        trial["output_root"] = f"outputs/optuna/sft-gsm8k-lr-{tag}"
+
+    if args.study_name is not None:
+        study["name"] = str(args.study_name)
+    if args.storage is not None:
+        study["storage"] = str(args.storage)
+    if args.output_root is not None:
+        trial["output_root"] = str(args.output_root)
+    return sweep_cfg
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_SWEEP)
     parser.add_argument("--n-trials", type=int, default=None, help="Override study.n_trials")
+    parser.add_argument(
+        "--base-config",
+        type=Path,
+        default=None,
+        help="Override base_config (default: configs/sft.yaml)",
+    )
+    parser.add_argument("--num-fewshot", type=int, default=None, help="Override trial.data_overrides.num_fewshot")
+    parser.add_argument("--fewshot-seed", type=int, default=None, help="Override trial.data_overrides.fewshot_seed")
+    parser.add_argument("--study-name", type=str, default=None, help="Override study.name")
+    parser.add_argument("--storage", type=str, default=None, help="Override study.storage (.db path)")
+    parser.add_argument("--output-root", type=str, default=None, help="Override trial.output_root")
+    parser.add_argument(
+        "--study-tag",
+        type=str,
+        default=None,
+        help="Suffix study name/db/output_root (e.g. k4) so parallel Minis share one tree safely",
+    )
+    parser.add_argument(
+        "--auto-study-paths",
+        action="store_true",
+        help="From num_fewshot, set study name/storage/output_root to sft-gsm8k-lr-kN (next-run helper)",
+    )
+    parser.add_argument(
+        "--lora",
+        action="store_true",
+        help="LoRA arm: enable peft + search lora_r/lora_alpha (same sft_optuna.yaml)",
+    )
+    parser.add_argument("--max-length", type=int, default=None, help="Override trial.train_overrides.max_length")
+    pack = parser.add_mutually_exclusive_group()
+    pack.add_argument("--packing", dest="packing", action="store_true", default=None, help="Force packing on")
+    pack.add_argument("--no-packing", dest="packing", action="store_false", help="Force packing off")
+    parser.add_argument("--batch-size", type=int, default=None, help="Override per_device train/eval batch size")
+    parser.add_argument("--grad-accum", type=int, default=None, help="Override gradient_accumulation_steps")
     args = parser.parse_args()
 
     sweep_cfg = yaml.safe_load(_resolve(args.config).read_text())
-    if args.n_trials is not None:
-        sweep_cfg.setdefault("study", {})["n_trials"] = args.n_trials
+    sweep_cfg = _apply_cli_overrides(sweep_cfg, args)
     run_study(sweep_cfg)
 
 

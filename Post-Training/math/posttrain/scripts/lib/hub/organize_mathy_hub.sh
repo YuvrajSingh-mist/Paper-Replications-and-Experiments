@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lay out Mathy dataset folders for the four post-train stages + stage Trackio dumps.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$ROOT"
 
 export HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"
@@ -17,15 +17,17 @@ create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
 stages = {
     "sft/full": (
         "Full-parameter SFT (Mathy)",
-        "SmolLM2-360M-Instruct · full FT on GSM8K train · Optuna best LR · packing.\n"
+        "SmolLM2-360M-Instruct · full FT on GSM8K.\n"
+        "Round-1 @512 (k=0 demos) → model mathy-sft.\n"
+        "Next: k-shot FT with demos in train prompts (fewshot_seed=7, max_length=2048).\n"
         "Model: https://huggingface.co/YuvrajSingh9886/mathy-sft\n"
-        "Training is supervised (not k-shot). Few-shot k is eval-only.",
+        "See also: data_explore/ for length probes; WORKLOG.md in git for decisions.",
     ),
     "sft/lora": (
         "LoRA SFT (Mathy)",
         "SmolLM2-360M-Instruct · LoRA on full GSM8K train · Optuna best lr/r/α.\n"
-        "Model: https://huggingface.co/YuvrajSingh9886/mathy-sft-lora\n"
-        "Training is supervised (not k-shot). Few-shot k is eval-only.",
+        "Round-1 @512 (k=0 demos). Model: YuvrajSingh9886/mathy-sft-lora (upload after eval).\n"
+        "See trackio/mathy-sft-lora-optuna for HPO curves.",
     ),
     "grpo/full": (
         "GRPO full-parameter (Mathy) — planned",
@@ -67,7 +69,7 @@ note.write_text(
 | `trackio/mathy-grpo/` | **grpo/full** (pending) |
 | `trackio/mathy-grpo-lora/` | **grpo/lora** (pending) |
 
-Re-export: `./scripts/upload_trackio.sh`
+Re-export: `./scripts/hub.sh trackio`
 """
 )
 api.upload_file(

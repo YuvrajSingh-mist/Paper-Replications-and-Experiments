@@ -1,18 +1,17 @@
-# Optuna sweep over SFT (base hyperparams from sft.yaml).
-# stage selects the trainer; search: is any Optuna space (float/int/categorical).
+# Single SFT Optuna entrypoint (full-FT or LoRA).
+# Arms: --num-fewshot N --auto-study-paths | --study-tag … | --lora
+# Each arm must use its own study.name / .db / output_root (CLI sets these).
 stage: sft
 base_config: configs/sft.yaml
-
 tracking:
   backend: trackio
   project: mathy-sft-optuna
   space_id: YuvrajSingh9886/mathy-trackio
   also_wandb: false
-
 study:
-  name: sft-gsm8k-lr-bs4-bf16-sub2k
+  name: sft-gsm8k-lr-bs1-bf16-sub2k-k3-seed7
   direction: minimize
-  storage: outputs/optuna/sft-gsm8k-lr.db
+  storage: outputs/optuna/sft-gsm8k-lr-k3.db
   n_trials: 8
   seed: 42
   pruner:
@@ -20,21 +19,43 @@ study:
     n_startup_trials: 2
     n_warmup_steps: 0
     interval_steps: 1
-
 trial:
   num_train_epochs: 1
   max_steps: null
   eval_steps: 100
   max_train_samples: 2048
   max_eval_samples: 256
-  output_root: outputs/optuna/sft-gsm8k-lr
+  output_root: outputs/optuna/sft-gsm8k-lr-k3
   keep_pruned_dirs: false
   trackio_project: mathy-sft-optuna
   logging_steps: 5
-
+  data_overrides:
+    num_fewshot: 3
+    fewshot_seed: 7
+  train_overrides:
+    max_length: 2048
+    packing: false
+    per_device_train_batch_size: 1
+    per_device_eval_batch_size: 1
+    gradient_accumulation_steps: 2
 search:
   learning_rate:
     type: float
-    low: 1.0e-5
-    high: 1.0e-3
+    low: 1.0e-05
+    high: 0.001
     log: true
+search_lora:
+  lora_r:
+    type: categorical
+    choices:
+    - 8
+    - 16
+    - 32
+    - 64
+  lora_alpha:
+    type: categorical
+    choices:
+    - 16
+    - 32
+    - 64
+    - 128

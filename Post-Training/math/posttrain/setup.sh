@@ -100,14 +100,20 @@ setup_train() {
   echo "    venv: ${ROOT}/.venv"
   echo "    python: $(uv run python -c 'import sys; print(sys.executable)')"
 
-  uv run python - <<'PY'
+  # Check via sys.prefix / unresolved executable: uv's .venv/bin/python is often a
+  # symlink into ~/.local/share/uv/python/*, so Path.resolve() alone looks "outside" .venv.
+  UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" uv run python - <<'PY'
 import importlib
 import sys
 from pathlib import Path
 
-exe = Path(sys.executable).resolve()
-if ".venv" not in exe.parts:
-    raise SystemExit(f"refusing non-venv interpreter: {exe}")
+prefix = Path(sys.prefix).resolve()
+exe_raw = Path(sys.executable)
+ok = prefix.name == ".venv" or ".venv" in prefix.parts or ".venv" in exe_raw.parts
+if not ok:
+    raise SystemExit(
+        f"refusing non-venv interpreter: executable={exe_raw} prefix={prefix}"
+    )
 for mod in ("torch", "transformers", "trl", "datasets", "lm_eval", "optuna", "trackio", "yaml"):
     importlib.import_module(mod)
 print("imports ok:", ", ".join(["torch", "trl", "lm_eval", "optuna", "trackio"]))

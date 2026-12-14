@@ -155,6 +155,7 @@ def train_from_config(
     save_model: bool = True,
     optuna_trial: Any | None = None,
     extra_callbacks: list[TrainerCallback] | None = None,
+    resume_from_checkpoint: bool | str | None = None,
 ) -> dict[str, float]:
     """Run one SFT job. Returns metrics (includes eval_loss when eval ran)."""
     cfg = copy.deepcopy(cfg)
@@ -228,11 +229,15 @@ def train_from_config(
         )
 
     data_cfg = cfg["data"]
+    num_fewshot = int(data_cfg.get("num_fewshot") or 0)
+    fewshot_seed = int(data_cfg.get("fewshot_seed") or 7)
     train_ds = build_gsm8k_sft_dataset(
         dataset_name=data_cfg.get("dataset_name", "openai/gsm8k"),
         subset=data_cfg.get("subset", "main"),
         split=data_cfg.get("train_split", "train"),
         max_samples=data_cfg.get("max_train_samples"),
+        num_fewshot=num_fewshot,
+        fewshot_seed=fewshot_seed,
     )
     eval_ds = None
     if data_cfg.get("eval_split"):
@@ -241,8 +246,18 @@ def train_from_config(
             subset=data_cfg.get("subset", "main"),
             split=data_cfg["eval_split"],
             max_samples=data_cfg.get("max_eval_samples"),
+            num_fewshot=num_fewshot,
+            fewshot_seed=fewshot_seed,
+            # Test targets: demos always from train (no test→test leakage).
+            fewshot_pool_split=data_cfg.get("train_split", "train") if num_fewshot else None,
         )
-    logger.info("train=%d eval=%s", len(train_ds), len(eval_ds) if eval_ds else None)
+    logger.info(
+        "train=%d eval=%s num_fewshot=%d fewshot_seed=%d",
+        len(train_ds),
+        len(eval_ds) if eval_ds else None,
+        num_fewshot,
+        fewshot_seed,
+    )
 
     t = cfg["train"]
     resolved_run_name = run_name or str(
@@ -400,9 +415,18 @@ def train_from_config(
         trainer.add_callback(cb)
 
     metrics: dict[str, float] = {}
+    resume_ckpt: str | bool | None = resume_from_checkpoint
+    if resume_ckpt is True:
+        from transformers.trainer_utils import get_last_checkpoint
+
+        last = get_last_checkpoint(str(out))
+        if not last:
+            raise FileNotFoundError(f"resume requested but no checkpoint under {out}")
+        resume_ckpt = last
+        logger.info("resume_from_checkpoint → %s", resume_ckpt)
     try:
-        logger.info("trainer.train() start run=%s", resolved_run_name)
-        train_result = trainer.train()
+        logger.info("trainer.train() start run=%s resume=%s", resolved_run_name, resume_ckpt)
+        train_result = trainer.train(resume_from_checkpoint=resume_ckpt)
         metrics = {k: float(v) for k, v in (train_result.metrics or {}).items()}
         logger.info("trainer.train() done metrics=%s", metrics)
 
@@ -446,10 +470,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from the latest checkpoint-* under output_dir (HF Trainer state)",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
-    metrics = train_from_config(cfg, max_steps=args.max_steps)
+    metrics = train_from_config(
+        cfg,
+        max_steps=args.max_steps,
+        resume_from_checkpoint=True if args.resume else None,
+    )
     logger.info("metrics=%s", metrics)
 
 
