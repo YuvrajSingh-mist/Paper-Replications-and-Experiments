@@ -21,6 +21,52 @@
 
 ---
 
+## Naming conventions
+
+`K` = few-shot demos **in the SFT train prompt**. `EVAL_K` = few-shot demos **at lm-eval time**. They are independent (usually equal for the k-shot FT arms).
+
+### Local paths
+
+| Pattern | Meaning |
+| --- | --- |
+| `outputs/sft-gsm8k-full-k{K}/` | Full-FT run for train-k=`K` |
+| `…/checkpoint-{step}` | Mid-run ckpt (**local only** — not uploaded to Hub) |
+| `…/final/` | Best / end weights written by Trainer |
+| `outputs/optuna/sft-gsm8k-lr-k{K}/` | Optuna LR study for that train-k |
+| `outputs/lm_eval/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | Post-FT GSM8K sweep (seeds 7/42/1234) |
+
+### tmux session names
+
+| Pattern | Meaning |
+| --- | --- |
+| `sft-optuna-k{K}` | Optuna sweep |
+| `sft-full-k{K}` | Full-FT train |
+| `eval-sft-full-k{K}-k{EVAL_K}` | lm-eval after that FT — **first** `k` = train-k, **second** = eval-k (e.g. `eval-sft-full-k3-k3`) |
+
+### Hugging Face — **models** (weights)
+
+Only `final/` is pushed (best checkpoint). Mid-run `checkpoint-*` stay on disk.
+
+| Repo | What |
+| --- | --- |
+| [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) | Round-1 full-FT **k=0** |
+| [`mathy-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-sft-k3) | Full-FT with **train-k=`K`** (e.g. `mathy-sft-k3`, `mathy-sft-k1`) |
+| [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) | LoRA SFT |
+| `mathy-grpo` / `mathy-grpo-lora` | Planned GRPO |
+
+### Hugging Face — **dataset** [`Mathy`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy) (logs / eval / Trackio)
+
+| Path | What |
+| --- | --- |
+| `sft/full/` | Round-1 k=0 train logs |
+| `sft/full-k{K}/` | k-shot FT logs + recipe + eval summary |
+| `sft/lora/` | LoRA train logs |
+| `optuna/sft-gsm8k-lr-k{K}/` | Per-k Optuna study |
+| `lm_eval/runs/mathy-sft-full-k{K}-gsm8k-k{EVAL_K}-3seeds/` | Full eval tree |
+| `trackio/mathy-sft/` | Trackio DB + PNG charts |
+
+---
+
 ## Mac Mini wall-clock diary (blog numbers)
 
 What a **16 GB Apple M4 Mac Mini** actually spent on the Mathy pipeline so far. Times are wall-clock from logs (tmux / `train.log` / result JSON timestamps), not GPU-only. Useful for “can you research post-train on a Mini?” write-ups: yes — overnight evals, evening HPO, overnight-ish full SFT.
@@ -244,6 +290,7 @@ uv run trackio show --project mathy-sft-optuna
 
 ## On this page
 
+- [Naming conventions](#naming-conventions)
 - [Mac Mini wall-clock diary](#mac-mini-wall-clock-diary-blog-numbers)
 - [Decisions finalized](#decisions-finalized-2026-12-11)
 - [Problem & format](#problem--format)
@@ -842,4 +889,5 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | 2026-12-14 | Pruned dead `outputs/` stubs: `_mathy_stage_readme`, empty `data/`, lm_eval monitor shells, old handoff/optuna ops logs. Kept live k1/k3 handoff flags, Optuna studies, `COMPARE_GSM8K.md`, `data_explore/`. |
 | 2026-12-14 | Launch **k=1 Optuna** mini1: unpack, max=1024, **bs=2** (`sft-optuna-k1` + `chain-ft-k1`). Smoke: pack OOM; unpack bs=4 OOM; unpack bs=2 OK. |
 | 2026-12-13 | Chain writes per-k train YAML under `outputs/handoff/sft_kN_train.yaml` (not shared `configs/sft.yaml`) so rsync can’t clobber parallel Minis. |
+| 2026-12-14 | Documented **Naming conventions**: tmux `eval-sft-full-k{K}-k{EVAL_K}`; HF models `mathy-sft-k{K}` (`final/` only); dataset `sft/full-k{K}/` + `lm_eval/runs/…`. Mid-run `checkpoint-*` stay local. |
 
