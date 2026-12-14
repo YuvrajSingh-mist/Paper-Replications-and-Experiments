@@ -1,3 +1,3 @@
-from .termdraw import TermDrawEnv, make_termdraw_step_env
+from .termdraw import make_termdraw_factory, reward_from_env
 
-__all__ = ["TermDrawEnv", "make_termdraw_step_env"]
+__all__ = ["make_termdraw_factory", "reward_from_env"]

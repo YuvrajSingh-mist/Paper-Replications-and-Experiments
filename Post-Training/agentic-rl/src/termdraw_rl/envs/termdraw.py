@@ -1,88 +1,75 @@
-# Single-turn TermDraw env (OpenEnv-shaped locally; no remote Space required).
+# TRL ``environment_factory`` wrapper over the OpenEnv TermDraw client.
 """
-reset(task) → observation (prompt)
-step(ascii_diagram) → reward from assertions, done=True
-
-This matches the OpenEnv idea (reset/step/reward) for single-turn diagram
-generation. A Verifiers-style taskset can call the same ``score_ascii`` reward.
+Matches the Wordle / ReasoningGym pattern:
+  reset(**dataset_row) → observation string
+  submit(ascii_diagram) → tool response; stores env.reward for reward_funcs
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import sys
+from pathlib import Path
 from typing import Any
 
-from termdraw_rl.prompts.termdraw import build_user_prompt
-from termdraw_rl.rewards.assertions import score_ascii
+# Local OpenEnv env package lives at Post-Training/agentic-rl/envs/termdraw_env
+_ENVS = Path(__file__).resolve().parents[3] / "envs"
+if str(_ENVS) not in sys.path:
+    sys.path.insert(0, str(_ENVS))
+
+from termdraw_env import TermDrawAction, TermDrawEnv  # noqa: E402
+
+def reward_from_env(environments, **kwargs) -> list[float]:
+    """TRL reward_func: read structural score stored on each env instance."""
+    return [float(getattr(env, "reward", 0.0) or 0.0) for env in environments]
 
 
-@dataclass
-class StepResult:
-    observation: str
-    reward: float
-    done: bool
-    info: dict[str, Any] = field(default_factory=dict)
+def make_termdraw_factory(env_url: str, headers: dict[str, str] | None = None) -> type:
+    """Return a no-arg TermDrawTrainEnv class for TRL ``environment_factory``."""
 
-
-class TermDrawEnv:
-    """Local single-turn env over one TermDraw task dict."""
-
-    def __init__(self) -> None:
-        self.task: dict[str, Any] | None = None
-        self.done = True
-
-    def reset(self, task: dict[str, Any], **kwargs) -> str:
-        self.task = task
-        self.done = False
-        return build_user_prompt(task)
-
-    def step(self, ascii_diagram: str) -> StepResult:
-        if self.task is None:
-            raise RuntimeError("call reset(task) first")
-        if self.done:
-            raise RuntimeError("episode already done")
-        scores = score_ascii(ascii_diagram, self.task["assertions"])
-        self.done = True
-        return StepResult(
-            observation=ascii_diagram,
-            reward=scores["reward"],
-            done=True,
-            info=scores,
-        )
-
-
-def make_termdraw_step_env():
-    """
-    Optional TRL ``environment_factory`` for a tool-style single step.
-
-    Most TermDraw GRPO runs use ``reward_funcs`` directly (simpler single-turn).
-    This factory exists if you want the model to call a ``submit`` tool once.
-    """
-
-    class TermDrawToolEnv:
+    class TermDrawTrainEnv:
         def __init__(self) -> None:
-            self.env = TermDrawEnv()
+            self.client = TermDrawEnv(base_url=env_url, headers=headers).sync()
             self.reward = 0.0
-            self._task: dict[str, Any] | None = None
+            self.done = False
+            self.task_id: str | None = None
 
-        def reset(self, **kwargs) -> str | None:
-            # Dataset columns arrive as kwargs when using environment_factory.
+        def reset(self, **kwargs: Any) -> str:
+            # Fresh client per episode — avoids sticky WS drops under MPS load.
+            self.client.close()
+            self.client = TermDrawEnv(base_url=env_url, headers=headers).sync()
+
+            assertions_json = kwargs.get("assertions_json")
+            if assertions_json is None and kwargs.get("assertions") is not None:
+                assertions_json = json.dumps(kwargs["assertions"])
+
+            prompt = kwargs.get("task_prompt") or kwargs.get("raw_prompt") or ""
+            if not prompt:
+                # Fall back to last user content from chat prompt column.
+                chat = kwargs.get("prompt")
+                if isinstance(chat, list):
+                    for m in reversed(chat):
+                        if isinstance(m, dict) and m.get("role") == "user":
+                            prompt = m.get("content") or ""
+                            break
+
+            result = self.client.reset(
+                prompt=prompt,
+                assertions_json=assertions_json,
+                task_id=kwargs.get("task_id"),
+                category=kwargs.get("category"),
+            )
             self.reward = 0.0
-            task = {
-                "prompt": kwargs.get("prompt") or "",
-                "assertions": __import__("json").loads(kwargs["assertions_json"])
-                if isinstance(kwargs.get("assertions_json"), str)
-                else kwargs.get("assertions") or {},
-            }
-            if isinstance(task["prompt"], list):
-                # chat prompt column
-                task["prompt"] = task["prompt"][0]["content"]
-            self._task = task
-            return self.env.reset(task)
+            self.done = False
+            self.task_id = kwargs.get("task_id")
+            # Dataset ``prompt`` already carries system + tool instructions;
+            # return None so TRL does not double-append the task text.
+            _ = result
+            return None
 
         def submit(self, ascii_diagram: str) -> str:
             """
-            Submit the final ASCII diagram for scoring.
+            Submit the final ASCII diagram for TermDraw scoring.
 
             Args:
                 ascii_diagram: Plain-text ASCII diagram only (no markdown fences).
@@ -90,8 +77,15 @@ def make_termdraw_step_env():
             Returns:
                 Short status string with the structural reward.
             """
-            result = self.env.step(ascii_diagram)
-            self.reward = result.reward
-            return f"reward={result.reward:.3f}"
+            if self.done:
+                raise ValueError("Episode already finished. Call reset for a new task.")
+            result = self.client.step(TermDrawAction(ascii_diagram=ascii_diagram))
+            self.reward = float(result.reward or 0.0)
+            self.done = True
+            score = getattr(result.observation, "score", self.reward)
+            return f"reward={self.reward:.3f} score={score}"
 
-    return TermDrawToolEnv
+        def get_reward(self) -> float:
+            return float(self.reward)
+
+    return TermDrawTrainEnv

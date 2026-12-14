@@ -1,5 +1,5 @@
-# TermDraw chat prompts for SFT / GRPO / rollouts.
-"""HF tasks ship raw ``prompt.txt`` text; we wrap it with a stable system frame."""
+# TermDraw chat prompts for OpenEnv tool-calling GRPO / rollouts.
+"""HF tasks ship raw ``prompt.txt``; we wrap with a system frame + submit tool instruction."""
 
 from __future__ import annotations
 
@@ -8,12 +8,17 @@ from typing import Any
 SYSTEM_PROMPT = """You are an ASCII diagram generator for TermDraw-Bench.
 
 Rules:
-- Output only the final ASCII diagram (no markdown fences, no prose).
-- Use box-drawing / plain ASCII characters that match the task.
+- Prefer the `submit` tool to send your final ASCII diagram.
+- Put only the diagram in `ascii_diagram` (no markdown fences, no prose).
 - Keep labels exact when the task names them.
 - Align arrows cleanly between boxes when connections are required.
 - Prefer compact, readable layouts over decorative padding.
 """
+
+TOOL_INSTRUCTION = (
+    "Call the `submit` tool exactly once with your final ASCII diagram "
+    "in the `ascii_diagram` argument. Do not wrap the diagram in markdown fences."
+)
 
 
 def wrap_task_prompt(task_prompt: str) -> str:
@@ -33,6 +38,7 @@ def build_messages(
     *,
     assistant: str | None = None,
     include_system: bool = True,
+    tool_hint: bool = True,
 ) -> list[dict[str, str]]:
     """
     Chat messages for SFT (user+assistant) or GRPO/rollouts (user only).
@@ -42,7 +48,10 @@ def build_messages(
     messages: list[dict[str, str]] = []
     if include_system:
         messages.append({"role": "system", "content": SYSTEM_PROMPT})
-    messages.append({"role": "user", "content": build_user_prompt(task)})
+    user = build_user_prompt(task)
+    if tool_hint and assistant is None:
+        user = TOOL_INSTRUCTION + "\n\n" + user
+    messages.append({"role": "user", "content": user})
     if assistant is not None:
         messages.append({"role": "assistant", "content": assistant.rstrip() + "\n"})
     return messages

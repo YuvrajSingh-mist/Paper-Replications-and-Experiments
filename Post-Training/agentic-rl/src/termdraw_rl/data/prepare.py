@@ -98,13 +98,18 @@ def tasks_to_sft_dataset(tasks: list[dict[str, Any]]) -> Dataset:
 
 
 def tasks_to_grpo_dataset(tasks: list[dict[str, Any]], repeats: int = 1) -> Dataset:
-    """GRPO rows: chat prompt (system+user) + assertion payload for the reward fn."""
+    """GRPO rows for OpenEnv ``environment_factory``.
+
+    ``prompt`` is the chat seed; ``reset(**row)`` also gets ``task_prompt`` /
+    ``assertions_json`` so the OpenEnv server can score ``submit``.
+    """
     rows = []
     for _ in range(max(1, repeats)):
         for t in tasks:
             rows.append(
                 {
-                    "prompt": build_messages(t),
+                    "prompt": build_messages(t, tool_hint=True),
+                    "task_prompt": t["prompt"],
                     "task_id": t["task_id"],
                     "category": t["category"],
                     "difficulty": t["difficulty"],

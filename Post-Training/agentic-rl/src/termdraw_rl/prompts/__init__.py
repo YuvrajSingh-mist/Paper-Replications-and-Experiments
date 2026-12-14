@@ -1,5 +1,6 @@
 from termdraw_rl.prompts.termdraw import (
     SYSTEM_PROMPT,
+    TOOL_INSTRUCTION,
     build_messages,
     build_user_prompt,
     wrap_task_prompt,
@@ -7,6 +8,7 @@ from termdraw_rl.prompts.termdraw import (
 
 __all__ = [
     "SYSTEM_PROMPT",
+    "TOOL_INSTRUCTION",
     "build_messages",
     "build_user_prompt",
     "wrap_task_prompt",

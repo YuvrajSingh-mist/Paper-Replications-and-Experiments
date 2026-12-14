@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openenv-termdraw"
+version = "0.1.0"
+description = "TermDraw-Bench OpenEnv environment (single-turn ASCII diagrams)."
+requires-python = ">=3.10"
+dependencies = [
+    "openenv>=0.2.2",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.24.0",
+    "pydantic>=2.0.0",
+]
+
+[project.scripts]
+server = "termdraw_env.server.app:main"
+
+[tool.setuptools]
+include-package-data = true
+packages = ["termdraw_env", "termdraw_env.server"]
+package-dir = { "termdraw_env" = ".", "termdraw_env.server" = "server" }

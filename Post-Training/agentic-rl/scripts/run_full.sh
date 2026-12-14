@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TermDraw single-turn: GRPO direct from SmolLM2-360M-Instruct (no SFT).
+# TermDraw OpenEnv + TRL GRPO direct from SmolLM2-360M-Instruct (no SFT).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
