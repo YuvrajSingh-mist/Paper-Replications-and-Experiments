@@ -1,0 +1,30 @@
+--- a/src/prime_rl/utils/process.py
++++ b/src/prime_rl/utils/process.py
+@@ -64,14 +64,20 @@
+ 
+ 
+ def partition_gpus(num_infer: int, num_train: int) -> tuple[list[int], list[int]]:
+-    """Split the launcher's physical GPUs into inference GPUs followed by trainer GPUs."""
++    """Split the launcher's physical GPUs into inference GPUs followed by trainer GPUs.
++
++    On a single-GPU machine, both roles share GPU 0 (memory-shared).
++    """
+     physical_gpu_ids = get_physical_gpu_ids()
+-    if num_infer + num_train > len(physical_gpu_ids):
+-        raise ValueError(
+-            f"Requested {num_infer + num_train} GPUs via deployment settings, but only "
+-            f"{len(physical_gpu_ids)} physical GPU(s) are available: {physical_gpu_ids}"
+-        )
+-    return physical_gpu_ids[:num_infer], physical_gpu_ids[num_infer : num_infer + num_train]
++    if num_infer + num_train <= len(physical_gpu_ids):
++        return physical_gpu_ids[:num_infer], physical_gpu_ids[num_infer : num_infer + num_train]
++    if len(physical_gpu_ids) == 1 and num_infer <= 1 and num_train <= 1:
++        gpu = physical_gpu_ids[0]
++        return ([gpu] if num_infer else []), ([gpu] if num_train else [])
++    raise ValueError(
++        f"Requested {num_infer + num_train} GPUs via deployment settings, but only "
++        f"{len(physical_gpu_ids)} physical GPU(s) are available: {physical_gpu_ids}"
++    )
+ 
+ 
+ def torchrun_cmd(

@@ -21,7 +21,14 @@ Needs `OPENAI_API_KEY`, plus Node/Playwright under `environments/termdraw/termdr
 
 ## Speedrun (one command)
 
-Install [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) once (`uv sync`), then:
+Install [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) once (`uv sync`). On a **single GPU**, apply the colocate patch so infer+train can share device 0:
+
+```bash
+cd /path/to/prime-rl
+git apply /path/to/agentic-rl/patches/prime-rl-1gpu-colocate.patch
+```
+
+Then:
 
 ```bash
 export OPENAI_API_KEY=...
@@ -33,7 +40,7 @@ cd Post-Training/agentic-rl
 
 Flags: `--skip-npm`, `--skip-dry-run`, `--max-steps N`, `--run-name NAME`.
 
-Config uses **SmolLM2-360M-Instruct + LoRA r=8**. If OOM: lower `inference.vllm.gpu_memory_utilization`, `orchestrator.batch_size`, or `seq_len` in `configs/rl.toml`.
+Config uses **SmolLM2-360M-Instruct + LoRA r=8**, `deployment` 1+1 colocated, vLLM util **0.28**, judge **gpt-5.4** (bench GEval contract; `gpt-4o-mini` often drops required schema fields). If OOM: lower `inference.vllm.gpu_memory_utilization`, `orchestrator.batch_size`, or `seq_len` in `configs/rl.toml`. If Triton/JIT needs a compiler, set `CC`/`CXX` in the environment (or `[inference.env_vars]` / `[env_vars]`).
 
 ## Layout
 
@@ -43,4 +50,5 @@ environments/termdraw/     # Verifiers taskset (id: termdraw)
   termdraw/geval/          # Bench-identical judge / render / schema
 configs/rl.toml            # PrimeRL GRPO (6GB-oriented)
 configs/eval.toml
+patches/                   # optional prime-rl 1-GPU colocate patch
 ```

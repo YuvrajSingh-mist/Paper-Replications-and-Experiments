@@ -67,7 +67,7 @@ def stage_task_dir(
         "vlm_judge_prompt.txt",
     ):
         src = _download(f"{base}/{name}", cache_dir)
-        shutil.copy2(src, out / name)
+        _copy_overwrite(src, out / name)
 
     for optional in (
         "prompt_text_models.txt",
@@ -76,9 +76,18 @@ def stage_task_dir(
     ):
         src = _try_download(f"{base}/{optional}", cache_dir)
         if src is not None:
-            shutil.copy2(src, out / optional)
+            _copy_overwrite(src, out / optional)
 
     return out
+
+
+def _copy_overwrite(src: Path, dest: Path) -> None:
+    """HF hub cache files are often mode 0444; unlink before copy so re-stage works."""
+    if dest.exists():
+        dest.chmod(0o644)
+        dest.unlink()
+    shutil.copyfile(src, dest)
+    dest.chmod(0o644)
 
 
 def load_tasks(

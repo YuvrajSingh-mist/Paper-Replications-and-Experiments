@@ -3,9 +3,16 @@
 #
 #   uv run rl @ /path/to/agentic-rl/configs/rl.toml --max-steps 5 --run.name termdraw-smoke
 #
+# Single-GPU: apply patches/prime-rl-1gpu-colocate.patch so deployment 1+1 can share GPU 0.
 mode = "rl"
 max_steps = 50
 seq_len = 1024
+
+# Stock PrimeRL wants separate infer+train GPUs; with the colocate patch both map to GPU 0.
+[deployment]
+gpus_per_node = 2
+num_train_gpus = 1
+num_infer_gpus = 1
 
 [model]
 name = "HuggingFaceTB/SmolLM2-360M-Instruct"
@@ -22,13 +29,13 @@ rank = 8
 alpha = 16
 
 [orchestrator]
-batch_size = 8
+batch_size = 4
 
 [orchestrator.train]
-group_size = 4
+group_size = 2
 
 [orchestrator.concurrency]
-max_inflight = 4
+max_inflight = 2
 
 [orchestrator.train.sampling]
 max_completion_tokens = 512
@@ -39,7 +46,8 @@ name = "termdraw"
 env.taskset.id = "termdraw"
 env.taskset.stage_root = "outputs/tasks_cache"
 env.taskset.task.geval_provider = "openai"
-env.taskset.task.geval_model = "gpt-4o-mini"
+# gpt-4o-mini often omits required schema fields; gpt-5.4 matches the bench contract reliably.
+env.taskset.task.geval_model = "gpt-5.4"
 env.taskset.task.geval_num_judgments = 1
 env.agent.harness.id = "null"
 env.agent.runtime.type = "subprocess"
@@ -56,15 +64,20 @@ select.limit = 12
 env.taskset.id = "termdraw"
 env.taskset.stage_root = "outputs/tasks_cache"
 env.taskset.task.geval_provider = "openai"
-env.taskset.task.geval_model = "gpt-4o-mini"
+env.taskset.task.geval_model = "gpt-5.4"
 env.agent.harness.id = "null"
 env.agent.runtime.type = "subprocess"
+
+# SmolLM2 is not in MODEL_RENDERER_MAP — use DefaultRenderer (apply_chat_template).
+[orchestrator.renderer]
+name = "default"
 
 [inference]
 
 [inference.vllm]
 max_model_len = 1024
-gpu_memory_utilization = 0.45
+# ~0.28 leaves headroom for the colocated trainer on 6GB.
+gpu_memory_utilization = 0.28
 enforce_eager = true
 enable_flashinfer_autotune = false
 enable_lora = true
