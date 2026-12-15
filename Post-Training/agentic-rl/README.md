@@ -20,52 +20,21 @@ Same TermDraw-Bench task + **exact GEval** reward as the OpenEnv/TRL branch, rew
 
 Needs `OPENAI_API_KEY`, plus Node/Playwright under `environments/termdraw/termdraw/geval`.
 
-## Setup (6GB NVIDIA laptop)
+## Speedrun (one command)
 
-1. Install [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) (their install script / `uv sync`).
-2. Install this taskset into that environment:
-
-```bash
-cd /path/to/prime-rl
-uv pip install -e /path/to/Post-Training/agentic-rl/environments/termdraw
-```
-
-3. GEval render deps:
+Install [prime-rl](https://github.com/PrimeIntellect-ai/prime-rl) once (`uv sync`), then:
 
 ```bash
-cd /path/to/Post-Training/agentic-rl/environments/termdraw/termdraw/geval
-npm install && npx playwright install chromium
 export OPENAI_API_KEY=...
+export PRIME_RL_ROOT=/path/to/prime-rl   # or pass --prime-rl
+cd Post-Training/agentic-rl
+./speedrun.sh            # check tools, install taskset, npm/playwright, stage HF tasks, dry-run
+./speedrun.sh --train    # same + 5 real RL steps
 ```
 
-## Smoke eval (no trainer)
+Flags: `--skip-npm`, `--skip-dry-run`, `--max-steps N`, `--run-name NAME`.
 
-From the prime-rl venv (or any env with `verifiers` + this package):
-
-```bash
-uv run vf-eval termdraw -n 2 -r 1 -m gpt-4o-mini
-# or
-uv run eval @ /path/to/Post-Training/agentic-rl/configs/eval.toml
-```
-
-## RL on ~6GB VRAM
-
-Config uses **SmolLM2-360M-Instruct + LoRA r=8**, short context, filesystem weight broadcast, and low vLLM util so one GPU can time-share.
-
-```bash
-cd /path/to/prime-rl
-export OPENAI_API_KEY=...
-uv run rl @ /path/to/Post-Training/agentic-rl/configs/rl.toml \
-  --max-steps 5 \
-  --run.name termdraw-smoke \
-  --dry-run   # validate first
-
-uv run rl @ /path/to/Post-Training/agentic-rl/configs/rl.toml \
-  --max-steps 5 \
-  --run.name termdraw-smoke
-```
-
-If OOM: lower `inference.vllm.gpu_memory_utilization`, `orchestrator.batch_size`, or `seq_len`.
+Config uses **SmolLM2-360M-Instruct + LoRA r=8**. If OOM: lower `inference.vllm.gpu_memory_utilization`, `orchestrator.batch_size`, or `seq_len` in `configs/rl.toml`.
 
 ## Layout
 
