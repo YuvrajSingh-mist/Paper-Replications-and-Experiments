@@ -9,11 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .clients import (
-    create_judge_client,
-    encode_anthropic_image_block,
-    encode_openai_image_data_url,
-)
+from .clients import create_judge_client, encode_openai_image_data_url
 from .render import render_ascii_to_png
 from .schema import (
     SYSTEM_PROMPT,
@@ -93,22 +89,7 @@ def build_user_content(provider: str, task_dir: Path, prompt: str, candidate_png
         blocks.append({"type": "input_text", "text": after})
         return [{"role": "user", "content": blocks}]
 
-    if provider == "anthropic":
-        content: list[dict[str, Any]] = [
-            {"type": "text", "text": before},
-            {"type": "text", "text": image_order_note},
-        ]
-        if is_editing:
-            content.append({"type": "text", "text": "Source diagram (the baseline before the edit):"})
-            content.append(encode_anthropic_image_block(task_dir / "source.png"))
-        content.append({"type": "text", "text": "Candidate diagram (the model's output to judge):"})
-        content.append(encode_anthropic_image_block(candidate_png))
-        content.append({"type": "text", "text": "Reference diagram (what the correct result should look like):"})
-        content.append(encode_anthropic_image_block(task_dir / "reference.png"))
-        content.append({"type": "text", "text": after})
-        return content
-
-    raise ValueError(f"Unsupported provider: {provider}")
+    raise ValueError(f"Unsupported provider: {provider} (openai only)")
 
 
 def score_candidate_geval(
@@ -126,11 +107,7 @@ def score_candidate_geval(
     Returns geval_score = structural + semantics (range [0, 2]), plus components.
     """
     provider = (provider or os.environ.get("TERMDRAW_GEVAL_PROVIDER") or "openai").lower()
-    if provider == "openai":
-        default_model = "gpt-5.4"
-    else:
-        default_model = "claude-sonnet-5"
-    model = model or os.environ.get("TERMDRAW_GEVAL_MODEL") or default_model
+    model = model or os.environ.get("TERMDRAW_GEVAL_MODEL") or "gpt-4o-mini"
     num_judgments = int(
         num_judgments
         if num_judgments is not None

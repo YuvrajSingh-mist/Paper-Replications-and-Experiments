@@ -1,0 +1,76 @@
+# TermDraw Verifiers + PrimeRL GRPO — tuned for a single ~6GB laptop GPU.
+# Run from a prime-rl checkout after: uv pip install -e /path/to/environments/termdraw
+#
+#   uv run rl @ /path/to/agentic-rl/configs/rl.toml --max-steps 5 --run.name termdraw-smoke
+#
+mode = "rl"
+max_steps = 50
+seq_len = 1024
+
+[model]
+name = "HuggingFaceTB/SmolLM2-360M-Instruct"
+
+[weight_broadcast]
+type = "filesystem"
+
+[trainer.optim]
+lr = 5e-5
+
+# LoRA keeps trainer + inference feasible on 6GB when time-sharing one GPU.
+[trainer.model.lora]
+rank = 8
+alpha = 16
+
+[orchestrator]
+batch_size = 8
+
+[orchestrator.train]
+group_size = 4
+
+[orchestrator.concurrency]
+max_inflight = 4
+
+[orchestrator.train.sampling]
+max_completion_tokens = 512
+temperature = 0.8
+
+[[orchestrator.train.source]]
+name = "termdraw"
+env.taskset.id = "termdraw"
+env.taskset.stage_root = "outputs/tasks_cache"
+env.taskset.task.geval_provider = "openai"
+env.taskset.task.geval_model = "gpt-4o-mini"
+env.taskset.task.geval_num_judgments = 1
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[orchestrator.eval]
+interval = 10
+
+[orchestrator.eval.sampling]
+max_completion_tokens = 512
+
+[[orchestrator.eval.source]]
+name = "termdraw-eval"
+select.limit = 12
+env.taskset.id = "termdraw"
+env.taskset.stage_root = "outputs/tasks_cache"
+env.taskset.task.geval_provider = "openai"
+env.taskset.task.geval_model = "gpt-4o-mini"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[inference]
+
+[inference.vllm]
+max_model_len = 1024
+gpu_memory_utilization = 0.45
+enforce_eager = true
+enable_flashinfer_autotune = false
+enable_lora = true
+
+[env_vars]
+TOKENIZERS_PARALLELISM = "false"
+PYTORCH_CUDA_ALLOC_CONF = "expandable_segments:True"
+
+[ckpt]

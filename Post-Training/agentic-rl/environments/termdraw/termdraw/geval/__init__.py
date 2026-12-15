@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""TermDraw-Bench GEval (structural + semantic) for the OpenEnv env."""
+"""TermDraw-Bench GEval (structural + semantic) for the Verifiers taskset."""
 
 from .judge import score_candidate_geval
 from .schema import (

@@ -1,0 +1,20 @@
+# Standalone TermDraw eval against a live OpenAI-compatible endpoint (or prime-rl inference).
+# From a prime-rl checkout:
+#   uv run eval @ /path/to/agentic-rl/configs/eval.toml
+#
+# Or with verifiers CLI after installing the taskset:
+#   uv run vf-eval termdraw -n 4 -r 1 -m gpt-4o-mini
+
+[[eval.source]]
+name = "termdraw"
+select.limit = 12
+env.taskset.id = "termdraw"
+env.taskset.stage_root = "outputs/tasks_cache"
+env.taskset.task.geval_provider = "openai"
+env.taskset.task.geval_model = "gpt-4o-mini"
+env.agent.harness.id = "null"
+env.agent.runtime.type = "subprocess"
+
+[eval.sampling]
+max_completion_tokens = 512
+temperature = 0.2

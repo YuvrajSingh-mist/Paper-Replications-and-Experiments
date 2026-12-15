@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""OpenAI / Anthropic HTTPS judge transports (from TermDraw-Bench geval_support)."""
+"""OpenAI HTTPS judge transport (from TermDraw-Bench geval_support)."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _requests():
     try:
         import requests
     except ModuleNotFoundError as exc:
-        raise RuntimeError("Missing `requests`. Install openenv-termdraw deps.") from exc
+        raise RuntimeError("Missing `requests`. Install termdraw deps.") from exc
     return requests
 
 
@@ -47,15 +47,6 @@ def encode_openai_image_data_url(image_path: Path) -> str:
     mime_type = mimetypes.guess_type(image_path.name)[0] or "image/png"
     encoded = base64.b64encode(image_path.read_bytes()).decode("utf-8")
     return f"data:{mime_type};base64,{encoded}"
-
-
-def encode_anthropic_image_block(image_path: Path) -> dict[str, Any]:
-    media_type = mimetypes.guess_type(image_path.name)[0] or "image/png"
-    encoded = base64.b64encode(image_path.read_bytes()).decode("utf-8")
-    return {
-        "type": "image",
-        "source": {"type": "base64", "media_type": media_type, "data": encoded},
-    }
 
 
 def _sleep_for_retry(attempt: int) -> None:
@@ -158,63 +149,7 @@ class OpenAIHTTPSJudgeClient:
         raise RuntimeError(f"OpenAI judge failed: {last_error}") from last_error
 
 
-class AnthropicHTTPSJudgeClient:
-    def __init__(self, api_key: str | None = None) -> None:
-        requests = _requests()
-        self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "x-api-key": api_key or _require_env("ANTHROPIC_API_KEY"),
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            }
-        )
-
-    def create(
-        self,
-        *,
-        model: str,
-        messages: list[dict[str, Any]],
-        max_retries: int = 3,
-        temperature: float | None = None,
-    ) -> JudgeCallResult:
-        payload: dict[str, Any] = {
-            "model": model,
-            "max_tokens": 4096,
-            "system": messages[0]["content"],
-            "messages": [{"role": messages[1]["role"], "content": messages[1]["content"]}],
-        }
-        if temperature is not None:
-            payload["temperature"] = temperature
-        last_error: Exception | None = None
-        for attempt in range(max_retries + 1):
-            try:
-                response = self.session.post(
-                    "https://api.anthropic.com/v1/messages",
-                    data=json.dumps(payload),
-                    timeout=180,
-                )
-                response.raise_for_status()
-                data = response.json()
-                json_text = _extract_text_content(data.get("content", []))
-                usage = data.get("usage") or {}
-                inp = int(usage.get("input_tokens") or 0)
-                out = int(usage.get("output_tokens") or 0)
-                return JudgeCallResult(
-                    result=_parse_judge_result(json_text),
-                    usage=TokenUsage(inp, out, inp + out),
-                )
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                if attempt >= max_retries:
-                    break
-                _sleep_for_retry(attempt)
-        raise RuntimeError(f"Anthropic judge failed: {last_error}") from last_error
-
-
 def create_judge_client(provider: str):
     if provider == "openai":
         return OpenAIHTTPSJudgeClient()
-    if provider == "anthropic":
-        return AnthropicHTTPSJudgeClient()
-    raise ValueError(f"Unsupported provider: {provider}")
+    raise ValueError(f"Unsupported provider: {provider} (openai only)")

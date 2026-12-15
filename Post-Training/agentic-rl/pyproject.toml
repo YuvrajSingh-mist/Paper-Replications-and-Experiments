@@ -1,43 +1,17 @@
 [project]
-name = "termdraw-rl"
+name = "termdraw-primerl"
 version = "0.1.0"
-description = "TermDraw-Bench OpenEnv + TRL GRPO (single-turn submit tool)."
+description = "TermDraw-Bench Verifiers taskset + PrimeRL configs (single-turn GEval)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Yuvraj Singh" }]
 dependencies = [
-    "torch>=2.6",
-    "transformers>=4.51",
-    "accelerate>=1.0.0",
-    "trl>=0.24",
-    "peft>=0.14.0",
-    "datasets>=3.0.0",
-    "huggingface_hub>=0.26.0",
-    "pyyaml>=6.0",
-    "requests>=2.32.0",
-    "tqdm>=4.66.0",
-    "openenv>=0.2.2",
-    "fastapi>=0.115.0",
-    "uvicorn>=0.24.0",
-    "pydantic>=2.0.0",
+    "termdraw",
 ]
 
-[project.scripts]
-termdraw-sft = "termdraw_rl.train_sft:main"
-termdraw-grpo = "termdraw_rl.train_grpo:main"
-termdraw-rollouts = "termdraw_rl.rollouts.fetch:main"
-termdraw-prepare = "termdraw_rl.data.prepare:main"
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/termdraw_rl"]
-
-[tool.hatch.build.targets.wheel.sources]
-"src" = ""
+[tool.uv.sources]
+termdraw = { path = "environments/termdraw", editable = true }
 
 [tool.uv]
-package = true
+package = false
