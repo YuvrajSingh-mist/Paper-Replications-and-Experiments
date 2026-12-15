@@ -130,7 +130,7 @@ print(json.dumps(out, indent=2))
 PY
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/ft_k${K}_eval_k${EVAL_K}_done"
 
-  # Push answers + summary to mini1 (WORKLOG source of truth) and refresh H2H + tags.
+  # Push answers + summary to mini1 (WORKLOG source of truth) and refresh scores + tags.
   MINI1_HOST="${MINI1_HOST:-mini1}"
   MINI1_ROOT="${MINI1_ROOT:-$HOME/Data/Paper-Replications-and-Experiments/Post-Training/math/posttrain}"
   # On mini1 itself, MINI1_ROOT is local; on mini2, rsync then ssh.
@@ -142,11 +142,11 @@ PY
     scp -q "${SUMMARY_JSON}" "${MINI1_HOST}:${MINI1_ROOT}/${SUMMARY_JSON}" || true
     ssh "${MINI1_HOST}" "cd '${MINI1_ROOT}' && \
       uv run python scripts/sync_worklog.py final-eval --summary '${SUMMARY_JSON}' && \
-      uv run python scripts/sync_worklog.py h2h --skip-compare" \
+      uv run python scripts/sync_worklog.py scores --skip-compare" \
       || echo "[$(ts)] WARN: mini1 WORKLOG sync failed" >&2
   else
     uv run python scripts/sync_worklog.py final-eval --summary "${SUMMARY_JSON}" || true
-    uv run python scripts/sync_worklog.py h2h --skip-compare || true
+    uv run python scripts/sync_worklog.py scores --skip-compare || true
   fi
 
   # Always upload final/ + logs + eval + optuna + Trackio (no mid-run checkpoint-*).
@@ -156,7 +156,7 @@ PY
   SUMMARY_JSON="${SUMMARY_JSON}" \
     bash scripts/lib/hub/upload_arm.sh \
     || echo "[$(ts)] WARN: Hub upload failed — will not wipe; re-run upload_arm.sh" >&2
-  echo "[$(ts)] mini2_chain eval: done — H2H + tags + Hub"
+  echo "[$(ts)] mini2_chain eval: done — scores + tags + Hub"
 }
 
 if [[ "$STAGE" == "eval" ]]; then

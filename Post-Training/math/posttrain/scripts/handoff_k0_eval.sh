@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wait for a checkpoint → GSM8K k=0 × seeds → WORKLOG H2H sync.
+# Wait for a checkpoint → GSM8K k=0 × seeds → WORKLOG scores sync.
 #   MODEL=outputs/sft-lora-gsm8k-full/final OUT_ROOT=outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds \
 #     TMUX_TRAIN=sft-lora-full bash scripts/handoff_k0_eval.sh
 set -euo pipefail
@@ -69,6 +69,6 @@ while true; do
 done
 
 uv run python scripts/lib/summarize_gsm8k_ksweep.py --root "${OUT_ROOT}" --model "${MODEL}" || true
-uv run python scripts/sync_worklog.py h2h
+uv run python scripts/sync_worklog.py scores
 date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/${FLAG_PREFIX}_k0_worklog_synced"
 echo "[$(ts)] handoff_k0: WORKLOG synced"

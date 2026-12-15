@@ -473,11 +473,11 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 **Train window (active):** **`max_length=2048`**, **`packing: false`**, bs=1. Covers k=2 full max 1267 and k=3 max 1519.
 
-**Docs rule:** results live in **this WORKLOG** (and `README.md` only). Refresh score tables with `uv run python scripts/sync_worklog.py h2h`.
+**Docs rule:** results live in **this WORKLOG** (and `README.md` only). Refresh GSM8K k=0/1/3 score + format tables with `uv run python scripts/sync_worklog.py scores`.
 
-<!-- AUTO:GSM8K_H2H -->
+<!-- AUTO:GSM8K_SCORES -->
 
-### GSM8K scores comparison
+### GSM8K scores (k=0 / k=1 / k=3)
 
 | Model | k | strict mean±std | flex mean±std | proper tags % |
 | --- | ---: | ---: | ---: | ---: |
@@ -493,7 +493,7 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 
-<!-- /AUTO:GSM8K_H2H -->
+<!-- /AUTO:GSM8K_SCORES -->
 
 <!-- AUTO:FT_FULL_K1_EVAL1 -->
 
@@ -543,7 +543,7 @@ _Scores only — format rates are in the response-format table above._
 <!-- /AUTO:FT_FULL_K3_EVAL3 -->
 
 
-<!-- AUTO:GSM8K_FT_TAGS -->
+<!-- AUTO:GSM8K_FORMAT_RATES -->
 
 ### Response format rates
 
@@ -560,7 +560,7 @@ One column per finished evaluation that has `answers_gsm8k.json`. Round-1 full f
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 
-<!-- /AUTO:GSM8K_FT_TAGS -->
+<!-- /AUTO:GSM8K_FORMAT_RATES -->
 
 
 ### Run — SFT full-FT best ckpt · k=0 × 3 seeds
@@ -857,7 +857,7 @@ Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are
 | 2026-12-11 | SmolLM2 baseline k×seed; Optuna Round-1; Trackio |
 | 2026-12-12 | full-FT @512 + LoRA Optuna/train; Hub brand **Mathy** |
 | 2026-12-13 | k=0 evals; thesis locked (SFT teaches tags → GRPO for math); k-shot FT arms |
-| 2026-12-13 | AUTO H2H + **FT tags** table; `sync_worklog.py h2h` |
+| 2026-12-13 | AUTO scores + **FT tags** table; `sync_worklog.py scores` |
 | 2026-12-14 | full-FT k=3 done (strict 0.166); k=1 train + LoRA-k3 Optuna live |
-| 2026-12-14 | Chains refresh H2H **and tag counts** after every FT/LoRA eval; README rewrite |
+| 2026-12-14 | Chains refresh scores **and tag counts** after every FT/LoRA eval; README rewrite |
 

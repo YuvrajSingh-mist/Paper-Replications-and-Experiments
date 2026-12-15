@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download real Mathy lm_eval shards from Hub into /tmp and link into outputs/lm_eval.
 
-No invented scores — only Hub artifacts. Use before `sync_worklog.py h2h` if local
+No invented scores — only Hub artifacts. Use before `sync_worklog.py scores` if local
 eval dirs were deleted after upload.
 """
 from __future__ import annotations
@@ -104,7 +104,7 @@ def main() -> None:
     _relink(lora.name, lora)
     for d in sorted(CLEAN.glob("mathy-sft-full-k*-gsm8k-k*-3seeds")):
         _relink(d.name, d)
-    print("done — run: uv run python scripts/sync_worklog.py h2h")
+    print("done — run: uv run python scripts/sync_worklog.py scores")
 
 
 if __name__ == "__main__":

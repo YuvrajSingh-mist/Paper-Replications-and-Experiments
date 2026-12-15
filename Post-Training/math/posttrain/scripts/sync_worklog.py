@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Single WORKLOG sync entrypoint (never invent scores).
 
-  uv run python scripts/sync_worklog.py h2h
-  uv run python scripts/sync_worklog.py optuna --best … --max-length 2048 --eval-k 5
+  uv run python scripts/sync_worklog.py scores
+  uv run python scripts/sync_worklog.py optuna --best … --max-length 512 --eval-k 0
   uv run python scripts/sync_worklog.py final-eval --summary …
 """
 from __future__ import annotations
@@ -17,10 +17,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from build_gsm8k_compare_table import MODELS, collect_model  # noqa: E402
 
-H2H_BEGIN = "<!-- AUTO:GSM8K_H2H -->"
-H2H_END = "<!-- /AUTO:GSM8K_H2H -->"
-FT_TAGS_BEGIN = "<!-- AUTO:GSM8K_FT_TAGS -->"
-FT_TAGS_END = "<!-- /AUTO:GSM8K_FT_TAGS -->"
+# Legible AUTO markers (k=0/1/3 score + format tables). Old H2H names still accepted.
+SCORES_BEGIN = "<!-- AUTO:GSM8K_SCORES -->"
+SCORES_END = "<!-- /AUTO:GSM8K_SCORES -->"
+FORMAT_BEGIN = "<!-- AUTO:GSM8K_FORMAT_RATES -->"
+FORMAT_END = "<!-- /AUTO:GSM8K_FORMAT_RATES -->"
+# Back-compat aliases
+H2H_BEGIN, H2H_END = SCORES_BEGIN, SCORES_END
+FT_TAGS_BEGIN, FT_TAGS_END = FORMAT_BEGIN, FORMAT_END
 
 _FMT_KEYS = (
     ("both_reasoning", "Both `<reasoning>`…`</reasoning>`"),
@@ -182,7 +186,7 @@ def _upsert(worklog: Path, begin: str, end: str, block: str, anchors: list[str])
     worklog.write_text(text)
 
 
-def cmd_h2h(args: argparse.Namespace) -> None:
+def cmd_scores(args: argparse.Namespace) -> None:
     seeds = [int(x) for x in args.seeds.split(",") if x.strip()]
     # Fixed anchors + Round-1 @512, then any discovered k-shot FT/LoRA evals.
     # (label, root, eval_k, emphasize)
@@ -203,10 +207,12 @@ def cmd_h2h(args: argparse.Namespace) -> None:
         ("GRPO full-FT", Path(MODELS[3]["root"]), 0, False),
         ("GRPO LoRA", Path(MODELS[4]["root"]), 0, False),
     ]
+    scores_begin, scores_end = SCORES_BEGIN, SCORES_END
+    format_begin, format_end = FORMAT_BEGIN, FORMAT_END
     lines = [
-        H2H_BEGIN,
+        scores_begin,
         "",
-        "### GSM8K scores comparison",
+        "### GSM8K scores (k=0 / k=1 / k=3)",
         "",
         "| Model | k | strict mean±std | flex mean±std | proper tags % |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -225,7 +231,7 @@ def cmd_h2h(args: argparse.Namespace) -> None:
             lines.append(f"| {label} | {k_cell} | **{s}** | **{f}** | **{fmt}** |")
         else:
             lines.append(f"| {label} | {k_cell} | {s} | {f} | {fmt} |")
-    lines += ["", f"_Auto-synced from verified `results_*.json` · seeds {seeds}_", "", H2H_END]
+    lines += ["", f"_Auto-synced from verified `results_*.json` · seeds {seeds}_", "", scores_end]
     block = "\n".join(lines)
 
     # Format-rates table: base + every finished full fine-tune / LoRA column (k in {0,1,3}).
@@ -247,9 +253,9 @@ def cmd_h2h(args: argparse.Namespace) -> None:
     ]
     col_rates = [(lab, _format_rates_by_key(root, k)) for lab, root, k in tag_cols]
     tag_lines = [
-        FT_TAGS_BEGIN,
+        format_begin,
         "",
-        "### Response format rates",
+        "### Response format rates (k=0 / k=1 / k=3)",
         "",
         "One column per finished evaluation that has `answers_gsm8k.json`. "
         "Round-1 full fine-tune / LoRA use **k=0**; k-shot runs use their eval-k.",
@@ -264,7 +270,7 @@ def cmd_h2h(args: argparse.Namespace) -> None:
         "",
         f"_Auto-synced tag counts from `answers_gsm8k.json` · seeds {seeds}_",
         "",
-        FT_TAGS_END,
+        format_end,
     ]
     tags_block = "\n".join(tag_lines)
 
@@ -275,28 +281,32 @@ def cmd_h2h(args: argparse.Namespace) -> None:
         compare_main()
 
     text = args.worklog.read_text()
-    if H2H_BEGIN not in text or H2H_END not in text:
-        raise SystemExit(f"missing {H2H_BEGIN} markers in {args.worklog}")
+    # Find existing markers (new or legacy), then rewrite with legible names.
+    sb = SCORES_BEGIN if SCORES_BEGIN in text else ("<!-- AUTO:GSM8K_H2H -->" if "<!-- AUTO:GSM8K_H2H -->" in text else "")
+    se = SCORES_END if SCORES_END in text else ("<!-- /AUTO:GSM8K_H2H -->" if "<!-- /AUTO:GSM8K_H2H -->" in text else "")
+    if not sb or not se:
+        raise SystemExit(f"missing GSM8K scores markers in {args.worklog}")
     text = re.sub(
-        re.escape(H2H_BEGIN) + r".*?" + re.escape(H2H_END),
+        re.escape(sb) + r".*?" + re.escape(se),
         block.strip(),
         text,
         count=1,
         flags=re.DOTALL,
     )
-    if FT_TAGS_BEGIN in text and FT_TAGS_END in text:
+    fb = FORMAT_BEGIN if FORMAT_BEGIN in text else ("<!-- AUTO:GSM8K_FT_TAGS -->" if "<!-- AUTO:GSM8K_FT_TAGS -->" in text else "")
+    fe = FORMAT_END if FORMAT_END in text else ("<!-- /AUTO:GSM8K_FT_TAGS -->" if "<!-- /AUTO:GSM8K_FT_TAGS -->" in text else "")
+    if fb and fe:
         text = re.sub(
-            re.escape(FT_TAGS_BEGIN) + r".*?" + re.escape(FT_TAGS_END),
+            re.escape(fb) + r".*?" + re.escape(fe),
             tags_block.strip(),
             text,
             count=1,
             flags=re.DOTALL,
         )
     else:
-        # Insert right after H2H block.
-        text = text.replace(H2H_END, H2H_END + "\n\n" + tags_block.strip() + "\n", 1)
+        text = text.replace(SCORES_END, SCORES_END + "\n\n" + tags_block.strip() + "\n", 1)
     args.worklog.write_text(text)
-    print(f"updated {args.worklog} H2H + FT tags + {args.compare_out}")
+    print(f"updated {args.worklog} GSM8K scores (k=0/1/3) + format rates + {args.compare_out}")
 
 
 def cmd_optuna(args: argparse.Namespace) -> None:
@@ -309,18 +319,18 @@ def cmd_optuna(args: argparse.Namespace) -> None:
         [
             begin,
             "",
-            f"### Optuna — full-FT LR @ `max_length={ml}` (k={k} prompt ceiling) · mini2",
+            f"### Optuna — full-FT LR @ `max_length={ml}` (train/eval k={k}) · packing",
             "",
             "| Field | Value |",
             "| --- | --- |",
-            f"| Study | `{best.get('study_name', f'sft-gsm8k-lr-bs1-bf16-sub2k-max{ml}')}` |",
+            f"| Study | `{best.get('study_name', f'sft-gsm8k-lr-k{k}-max{ml}')}` |",
             f"| Best trial | **{best.get('best_trial')}** |",
             f"| Best `eval_loss` | **{best.get('best_value')}** |",
             f"| Best `learning_rate` | **{lr}** |",
             f"| Complete / pruned | {best.get('n_trials_complete')} / {best.get('n_trials_pruned')} |",
-            f"| Machine | mini2 → then full-FT `outputs/sft-gsm8k-full-max{ml}` |",
+            f"| Next | full-FT → `outputs/sft-gsm8k-full-k{k}` · eval k={k} × 3 seeds |",
             "",
-            f"_Pulled from mini2 `outputs/optuna/sft-gsm8k-lr-max{ml}/best.json`._",
+            f"_From `best.json` (Optuna subset) — full-data SFT uses this LR._",
             "",
             end,
         ]
@@ -382,12 +392,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("h2h", help="Sync H2H AUTO block + COMPARE")
+    p = sub.add_parser("scores", help="Sync GSM8K score + format-rate tables (k=0/1/3)")
     p.add_argument("--worklog", type=Path, default=Path("WORKLOG.md"))
     p.add_argument("--compare-out", type=Path, default=Path("outputs/lm_eval/COMPARE_GSM8K.md"))
     p.add_argument("--seeds", default="7,42,1234")
     p.add_argument("--skip-compare", action="store_true")
-    p.set_defaults(func=cmd_h2h)
+    p.set_defaults(func=cmd_scores)
+    # Legacy alias (same as scores).
+    p = sub.add_parser("h2h", help=argparse.SUPPRESS)
+    p.add_argument("--worklog", type=Path, default=Path("WORKLOG.md"))
+    p.add_argument("--compare-out", type=Path, default=Path("outputs/lm_eval/COMPARE_GSM8K.md"))
+    p.add_argument("--seeds", default="7,42,1234")
+    p.add_argument("--skip-compare", action="store_true")
+    p.set_defaults(func=cmd_scores)
 
     p = sub.add_parser("optuna", help="Upsert Optuna best block")
     p.add_argument("--best", type=Path, required=True)

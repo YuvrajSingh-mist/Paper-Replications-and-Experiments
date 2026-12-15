@@ -24,9 +24,9 @@ MODELS = [
     {
         "key": "sft_full",
         "label": "SFT full-FT @512 (best ckpt)",
-        "root": "outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds",
-        "checkpoint": "outputs/sft-gsm8k-full/final",
-        "notes": "load_best_model_at_end → ep1 eval_loss=0.4695; k=0 only",
+        "root": "outputs/lm_eval/mathy-sft-full-k0-gsm8k-k0-3seeds",
+        "checkpoint": "outputs/sft-gsm8k-full-k0/final",
+        "notes": "Optuna pack512 → full-FT k=0; load_best_model_at_end",
     },
     {
         "key": "sft_lora",
