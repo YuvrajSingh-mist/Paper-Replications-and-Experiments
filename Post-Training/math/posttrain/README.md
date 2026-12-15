@@ -106,6 +106,9 @@ Measure both **answer correctness** (strict = number inside `<answer>`; flex = n
 | `scripts/queue_ft_kshot_optuna.sh` | Start full-FT Optuna for train-k=`K` |
 | `scripts/mini2_chain.sh` | Wait `best.json` → write `sft_k{K}_train.yaml` → full-FT → eval → `upload_arm` |
 | `scripts/lora_kshot_chain.sh` | Same for LoRA |
+| `scripts/gemma_k0_chain.sh` | Gemma baselines → Optuna k=0 → full-FT → eval |
+| `scripts/gemma_k1_chain.sh` | Gemma Optuna k=1 (fresh LR) → full-FT → eval → Hub |
+| `scripts/smollm_k0_chain.sh` | SmolLM2 Optuna k=0 → full-FT → eval → Hub |
 | `scripts/sync_worklog.py scores` | Refresh WORKLOG score / tag tables after eval |
 | `scripts/trackio_one_box.sh` | One Trackio server + mini2 DB merge |
 
@@ -205,6 +208,10 @@ CONFIG=configs/sft_optuna.yaml ./run.sh sweep --lora \
 
 # k-shot LoRA (after Optuna):
 K=3 MAX_LENGTH=2048 EVAL_K=3 bash scripts/lora_kshot_chain.sh
+
+# Gemma full-FT k=1 on mini3 — fresh Optuna (never reuses k=0 best.json)
+WAIT_K0=1 STAGE=all bash scripts/gemma_k1_chain.sh
+# or force a clean sweep: FORCE_FRESH_OPTUNA=1 STAGE=optuna bash scripts/gemma_k1_chain.sh
 # or upload only: KIND=lora K=0 bash scripts/lib/hub/upload_arm.sh
 ```
 

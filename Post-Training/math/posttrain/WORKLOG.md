@@ -477,6 +477,24 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 <!-- AUTO:GSM8K_SCORES -->
 
+<!-- AUTO:OPTUNA_MAX512 -->
+
+### Optuna — full-FT LR @ `max_length=512` (train/eval k=0) · packing
+
+| Field | Value |
+| --- | --- |
+| Study | `sft-gsm8k-lr-k0-max512` |
+| Best trial | **4** |
+| Best `eval_loss` | **0.479493111371994** |
+| Best `learning_rate` | **0.00015751320499779721** |
+| Complete / pruned | 4 / 4 |
+| Next | full-FT → `outputs/sft-gsm8k-full-k0` · eval k=0 × 3 seeds |
+
+_From `best.json` (Optuna subset) — full-data SFT uses this LR._
+
+<!-- /AUTO:OPTUNA_MAX512 -->
+
+
 ### GSM8K scores (k=0 / k=1 / k=3)
 
 | Model | k | strict mean±std | flex mean±std | proper tags % |
