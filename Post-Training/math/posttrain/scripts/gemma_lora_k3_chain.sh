@@ -111,7 +111,14 @@ lora:
   alpha: 128
   dropout: 0.05
   bias: none
-  target_modules: all-linear
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - gate_proj
+  - up_proj
+  - down_proj
   hub_model_id: ${HUB_MODEL}
   tracking_project: mathy-gemma-sft-lora
 YAML
