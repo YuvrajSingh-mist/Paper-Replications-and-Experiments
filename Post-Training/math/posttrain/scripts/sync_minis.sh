@@ -55,8 +55,9 @@ sync_one() {
   ssh -o BatchMode=yes "$host" "cd \$HOME/${REMOTE_ROOT} && \
     test -f configs/sft_optuna.yaml && test -f src/data/gsm8k.py && \
     test -f scripts/gemma_k0_chain.sh && test -f scripts/gemma_k1_chain.sh && \
+    test -f scripts/gemma_lora_k3_chain.sh && \
     test -f scripts/smollm_k0_chain.sh && test -f scripts/lora_kshot_chain.sh && \
-    echo OK:\$(ls scripts/gemma_k1_chain.sh scripts/sync_minis.sh)"
+    echo OK:\$(ls scripts/gemma_lora_k3_chain.sh scripts/sync_minis.sh)"
 }
 
 for host in ${REMOTES}; do
