@@ -55,7 +55,7 @@ run_eval_stage() {
       cd '${ROOT}'
       export SKIP_LOGIN_CHECK=1 PYTORCH_ENABLE_MPS_FALLBACK=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
       echo \"[start] LoRA-k${K} final lm_eval k=${EVAL_K} \$(date)\"
-      MODEL='${SFT_OUT}/final' OUT_ROOT='${EVAL_OUT}' KS='${EVAL_K}' SEEDS='${SEEDS}' \
+      MODEL='${SFT_OUT}/final' OUT_ROOT='${EVAL_OUT}' KS='${EVAL_K}' SEEDS='${SEEDS}' DTYPE='${DTYPE:-float16}' \
         ./scripts/eval_gsm8k_ksweep_seeds.sh
       echo EXIT:\$?; echo DONE:\$(date)
     "

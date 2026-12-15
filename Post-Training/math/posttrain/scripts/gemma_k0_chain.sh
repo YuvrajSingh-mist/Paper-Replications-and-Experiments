@@ -11,6 +11,8 @@ MODEL="${MODEL:-$HOME/models/gemma-3-270m-it}"
 BASE_OUT="${BASE_OUT:-outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds}"
 KS=(${BASE_KS:-0 1 3 5})
 SEEDS=(${SEEDS:-7 42 1234})
+# Gemma-3 on MPS: float16 → NaN logits / empty gens; force bf16 for evals.
+DTYPE="${DTYPE:-bfloat16}"
 MAX_LENGTH="${MAX_LENGTH:-512}"
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 SFT_BASE_YAML="${SFT_BASE_YAML:-${FLAG_DIR}/gemma_sft_base.yaml}"
@@ -226,7 +228,7 @@ run_eval() {
       cd '${ROOT}'
       export SKIP_LOGIN_CHECK=1 PYTORCH_ENABLE_MPS_FALLBACK=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
       echo \"[start] Gemma full-FT k=0 lm_eval \$(date)\"
-      MODEL='${SFT_OUT}/final' OUT_ROOT='${EVAL_OUT}' KS='0' SEEDS='7 42 1234' \
+      MODEL='${SFT_OUT}/final' OUT_ROOT='${EVAL_OUT}' KS='0' SEEDS='7 42 1234' DTYPE='${DTYPE}' \
         ./scripts/eval_gsm8k_ksweep_seeds.sh
       echo EXIT:\$?; echo DONE:\$(date)
     "

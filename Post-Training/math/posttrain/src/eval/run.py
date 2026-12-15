@@ -72,6 +72,9 @@ def pick_device() -> str:
 def pick_dtype() -> str:
     """Pick default dtype for the current device.
 
+    MPS defaults to ``float16`` (SmolLM-safe). Gemma-3 on MPS must pass
+    ``--dtype bfloat16`` explicitly — fp16 yields NaN logits there.
+
     Returns:
         ``float16`` (MPS), ``bfloat16`` (CUDA), or ``float32``.
     """
