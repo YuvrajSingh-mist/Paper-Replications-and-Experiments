@@ -56,7 +56,7 @@ sync_one() {
     test -f configs/sft_optuna.yaml && test -f src/data/gsm8k.py && \
     test -f scripts/gemma_k0_chain.sh && test -f scripts/gemma_k1_chain.sh && \
     test -f scripts/smollm_k0_chain.sh && test -f scripts/lora_kshot_chain.sh && \
-    python3 -c \"import yaml; d=yaml.safe_load(open('configs/sft_optuna.yaml')); print('remote optuna data_overrides=', d.get('trial',{}).get('data_overrides')); print('remote train_overrides=', d.get('trial',{}).get('train_overrides'))\""
+    echo OK:\$(ls scripts/gemma_k1_chain.sh scripts/sync_minis.sh)"
 }
 
 for host in ${REMOTES}; do
