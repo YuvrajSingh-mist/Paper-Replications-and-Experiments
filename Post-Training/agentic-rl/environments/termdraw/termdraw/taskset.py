@@ -1,7 +1,7 @@
 """TermDraw-Bench: single-turn ASCII diagrams scored with exact GEval.
 
 Prompt in → one completion → Playwright PNG → OpenAI multimodal judge →
-harness structural + semantics → reward = geval_score / 2 ∈ [0, 1].
+harness structural + semantics → reward = geval_score ∈ [0, 2] (exact bench scale).
 """
 
 from __future__ import annotations
@@ -73,9 +73,9 @@ class TermDrawTask(vf.Task[TermDrawData, vf.State, TermDrawTaskConfig]):
             )
 
         scores = await asyncio.to_thread(_score)
-        # Bench geval_score ∈ [0, 2]; normalize to [0, 1] for RL.
-        reward = float(scores["geval_score"]) / 2.0
-        trace.info["geval_score"] = float(scores["geval_score"])
+        # Exact bench scale: geval_score = structural + semantics ∈ [0, 2].
+        reward = float(scores["geval_score"])
+        trace.info["geval_score"] = reward
         trace.info["geval_structural_score"] = float(scores["geval_structural_score"])
         trace.info["geval_semantics_score"] = float(scores["geval_semantics_score"])
         trace.info["geval_model"] = scores.get("geval_model")

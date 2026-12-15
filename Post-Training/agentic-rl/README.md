@@ -15,8 +15,7 @@ Same TermDraw-Bench task + **exact GEval** reward as the OpenEnv/TRL branch, rew
 2. OpenAI multimodal judge → `structural_observations` + `semantics`  
 3. Harness **structural** score (all-or-nothing)  
 4. Judge **semantics_score**  
-5. Bench `geval_score = structural + semantics` ∈ `[0, 2]`  
-6. RL reward = `geval_score / 2` ∈ `[0, 1]`
+5. `geval_score = structural + semantics` ∈ `[0, 2]` (RL reward uses this exact scale)
 
 Needs `OPENAI_API_KEY`, plus Node/Playwright under `environments/termdraw/termdraw/geval`.
 
