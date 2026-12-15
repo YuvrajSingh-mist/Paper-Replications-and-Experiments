@@ -28,6 +28,9 @@ SEEDS="${SEEDS:-7 42 1234}"
 HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-lora-k${K}}"
 mkdir -p "$FLAG_DIR" "$SFT_OUT" "$EVAL_OUT" outputs/optuna
 ts(){ date '+%Y-%m-%dT%H:%M:%S%z'; }
+# Hostname for mini1 sync decisions (must be set under `set -u`).
+_hn="$(hostname -s 2>/dev/null || hostname || true)"
+_hn="${_hn:-}"
 
 run_eval_stage() {
   echo "[$(ts)] lora_chain eval: waiting for ${SFT_OUT}/final …"
