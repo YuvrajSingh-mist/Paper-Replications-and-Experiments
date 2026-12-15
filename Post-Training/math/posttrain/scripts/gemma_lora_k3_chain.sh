@@ -378,9 +378,28 @@ Path(os.environ["SUMMARY_JSON"]).write_text(json.dumps(out, indent=2) + "\n")
 print(json.dumps(out, indent=2))
 PY
 
-  echo "[$(ts)] syncing WORKLOG scores …"
-  uv run python scripts/sync_worklog.py final-eval --summary "${SUMMARY_JSON}" || true
-  uv run python scripts/sync_worklog.py scores --skip-compare || true
+  # WORKLOG lives on mini1 — push when this chain runs on mini2 (or mini3).
+  _hn="$(hostname -s 2>/dev/null || hostname || true)"
+  if [[ "${FORCE_MINI1_SYNC:-0}" == "1" || "${_hn}" == *mini2* || "${_hn}" == macmini2* \
+     || "${_hn}" == *mini3* || "${_hn}" == macmini3* ]]; then
+    MINI1_HOST="${MINI1_HOST:-mini1}"
+    MINI1_ROOT="${MINI1_ROOT:-Data/Paper-Replications-and-Experiments/Post-Training/math/posttrain}"
+    echo "[$(ts)] syncing Gemma LoRA k=${K} eval → ${MINI1_HOST} WORKLOG …"
+    rsync -az "${EVAL_OUT}/" "${MINI1_HOST}:${MINI1_ROOT}/${EVAL_OUT}/" || true
+    rsync -az "${SUMMARY_JSON}" "${FLAG_DIR}/gemma_lora_k${K}_sft_recipe.json" \
+      "${OPTUNA_OUT}/best.json" \
+      "${MINI1_HOST}:${MINI1_ROOT}/${FLAG_DIR}/" 2>/dev/null || true
+    ssh -o BatchMode=yes "${MINI1_HOST}" \
+      "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH
+       cd \$HOME/${MINI1_ROOT}
+       uv run python scripts/sync_worklog.py final-eval --summary '${SUMMARY_JSON}' && \
+       uv run python scripts/sync_worklog.py scores --skip-compare" \
+      || echo "[$(ts)] WARN: mini1 WORKLOG sync failed" >&2
+  else
+    echo "[$(ts)] syncing WORKLOG scores (local) …"
+    uv run python scripts/sync_worklog.py final-eval --summary "${SUMMARY_JSON}" || true
+    uv run python scripts/sync_worklog.py scores --skip-compare || true
+  fi
 
   echo "[$(ts)] Hub upload Gemma LoRA k=${K} (final/ only — no trial checkpoints) …"
   KIND=lora K="${K}" EVAL_K="${EVAL_K}" FEWSHOT_SEED="${FEWSHOT_SEED}" \

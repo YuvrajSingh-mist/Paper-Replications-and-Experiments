@@ -251,9 +251,81 @@ run_eval() {
     sleep 120
   done
   uv run python scripts/lib/summarize_gsm8k_ksweep.py --root "${EVAL_OUT}" --model "${SFT_OUT}/final" || true
+
+  SUMMARY_JSON="${FLAG_DIR}/gemma_k0_eval_k0_summary.json"
+  export EVAL_OUT SFT_OUT MAX_LENGTH SUMMARY_JSON
+  uv run python - <<'PY'
+import json, statistics, os
+from pathlib import Path
+root = Path(os.environ["EVAL_OUT"])
+seeds = [7, 42, 1234]
+strict, flex = [], []
+for seed in seeds:
+    shard = root / f"gsm8k-k0-s{seed}"
+    hits = list(shard.rglob("results_*.json"))
+    if not hits:
+        raise SystemExit(f"missing results for {shard}")
+    metrics = (json.loads(hits[0].read_text()).get("results") or {}).get("gsm8k") or {}
+    strict.append(float(metrics["exact_match,strict-match"]))
+    flex.append(float(metrics["exact_match,flexible-extract"]))
+out = {
+    "model": f"{os.environ['SFT_OUT']}/final",
+    "train_num_fewshot": 0,
+    "fewshot_seed": 7,
+    "max_length": int(os.environ["MAX_LENGTH"]),
+    "eval_k": 0,
+    "seeds": seeds,
+    "n_test": 1319,
+    "strict_mean": statistics.mean(strict),
+    "strict_std": statistics.stdev(strict) if len(strict) > 1 else 0.0,
+    "flex_mean": statistics.mean(flex),
+    "flex_std": statistics.stdev(flex) if len(flex) > 1 else 0.0,
+    "strict_per_seed": dict(zip(seeds, strict)),
+    "flex_per_seed": dict(zip(seeds, flex)),
+    "eval_root": str(root),
+    "kind": "full",
+}
+Path(os.environ["SUMMARY_JSON"]).write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps(out, indent=2))
+PY
+
+  # WORKLOG lives on mini1 — push when this chain runs on mini3.
+  _hn="$(hostname -s 2>/dev/null || hostname || true)"
+  if [[ "${FORCE_MINI1_SYNC:-0}" == "1" || "${_hn}" == *mini3* || "${_hn}" == macmini3* ]]; then
+    MINI1_HOST="${MINI1_HOST:-mini1}"
+    MINI1_ROOT="${MINI1_ROOT:-Data/Paper-Replications-and-Experiments/Post-Training/math/posttrain}"
+    echo "[$(ts)] syncing Gemma k=0 eval → ${MINI1_HOST} WORKLOG …"
+    rsync -az "${EVAL_OUT}/" "${MINI1_HOST}:${MINI1_ROOT}/${EVAL_OUT}/" || true
+    rsync -az "${SUMMARY_JSON}" "${FLAG_DIR}/gemma_k0_sft_recipe.json" \
+      "${OPTUNA_OUT}/best.json" \
+      "${MINI1_HOST}:${MINI1_ROOT}/${FLAG_DIR}/" 2>/dev/null || true
+    ssh -o BatchMode=yes "${MINI1_HOST}" \
+      "export PATH=\$HOME/.local/bin:/opt/homebrew/bin:\$PATH
+       cd \$HOME/${MINI1_ROOT}
+       uv run python scripts/sync_worklog.py final-eval --summary '${SUMMARY_JSON}' && \
+       uv run python scripts/sync_worklog.py scores --skip-compare" \
+      || echo "[$(ts)] WARN: mini1 WORKLOG sync failed" >&2
+  else
+    uv run python scripts/sync_worklog.py final-eval --summary "${SUMMARY_JSON}" || true
+    uv run python scripts/sync_worklog.py scores --skip-compare || true
+  fi
+
+  echo "[$(ts)] Hub upload full-FT k=0 (final/ only — no trial checkpoints) …"
+  KIND=full K=0 EVAL_K=0 FEWSHOT_SEED=7 \
+  SFT_OUT="${SFT_OUT}" EVAL_OUT="${EVAL_OUT}" FLAG_DIR="${FLAG_DIR}" \
+  HUB_MODEL="${HUB_MODEL}" HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}" \
+  SUMMARY_JSON="${SUMMARY_JSON}" \
+  RECIPE_JSON="${FLAG_DIR}/gemma_k0_sft_recipe.json" \
+  BEST_JSON="${OPTUNA_OUT}/best.json" \
+  OPTUNA_DIR="${OPTUNA_OUT}" \
+  HUB_OPTUNA_PREFIX="optuna/gemma-sft-full-k0" \
+  TRACKIO_PROJECTS="mathy-gemma-sft" \
+  DONE_FLAG="${FLAG_DIR}/gemma_k0_hub_upload_done" \
+    bash scripts/lib/hub/upload_arm.sh \
+    || echo "[$(ts)] WARN: Hub upload failed — re-run upload_arm.sh" >&2
+
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/gemma_k0_eval_done"
-  echo "[$(ts)] post-SFT eval done"
-  echo "[$(ts)] Hub upload: log in on mini3 (cd posttrain && uv run hf auth login), then KIND=full K=0 with Gemma paths / upload_arm."
+  echo "[$(ts)] post-SFT eval done — WORKLOG + Hub updated"
 }
 
 case "$STAGE" in
