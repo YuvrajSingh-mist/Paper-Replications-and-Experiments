@@ -28,6 +28,8 @@ generation_kwargs:
   until:
     - "</s>"
     - "<|im_end|>"
+    - "<end_of_turn>"  # Gemma IT
+    - "<eos>"
   do_sample: false
   temperature: 0.0
   max_gen_toks: 1024
