@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from huggingface_hub import HfApi, login
+
 logger = logging.getLogger("posttrain.eval.artifacts")
 
 DEFAULT_REPO = "YuvrajSingh9886/Mathy"
@@ -148,8 +150,6 @@ def stage_runs(
 
 
 def push_staging(staging: Path, repo_id: str, *, private: bool = False) -> str:
-    from huggingface_hub import HfApi, login
-
     token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if token:
         login(token=token, add_to_git_credential=False)
@@ -226,8 +226,6 @@ def push_single_run(
     if not run_dir.is_dir():
         logger.warning("run dir missing, skip upload: %s", run_dir)
         return None
-
-    from huggingface_hub import HfApi, login
 
     token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
     if token:

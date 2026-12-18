@@ -1,4 +1,6 @@
 # TRL GRPO on GSM8K — full-model local, or LoRA + vllm-metal workers.
+# Train knobs mirror configs/sft.yaml where GRPOConfig supports them.
+# Ask before changing max_completion_length / num_generations.
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/grpo-gsm8k-full
 seed: 42
@@ -9,18 +11,33 @@ hub_model_id: YuvrajSingh9886/mathy-grpo
 use_peft: false
 use_remote_rollouts: false
 
-wandb:
+# Same Trackio path as SFT — TRL GRPO metrics + log_completions go here.
+tracking:
+  backend: trackio
   project: mathy-grpo
-  entity: null
+  space_id: YuvrajSingh9886/mathy-trackio
   run_name: grpo-full-answer-format
-  base_url: https://api.wandb.ai
+  also_wandb: false
 log_completions: true
+log_unique_prompts: false  # keep all G rollouts in the Trackio table
+num_completions_to_print: 8
+# Trackio: Tables (completions / eval_completions) + Trace per sample with
+# gold, extracted <answer>, answer/format rewards, advantage.
+trackio_rollouts:
+  traces: true
+  # null / omit = Trace every completion in this log() batch (no cap)
+  max_traces_per_log: null
+# Final pass@k / pass^k knobs live in configs/eval.yaml (passk:).
+eval_config: configs/eval.yaml
+passk_after_train: true
 
 lora:
+  enabled: false
   name: grpo
-  r: 32
+  r: 8
   alpha: 16
   dropout: 0.05
+  tracking_project: mathy-grpo-lora
   target_modules:
     - q_proj
     - k_proj
@@ -30,37 +47,73 @@ lora:
     - up_proj
     - down_proj
 
-grpo:
-  num_generations: 4
-  max_completion_length: 512
-  learning_rate: 1.0e-5
-  per_device_train_batch_size: 1
-  gradient_accumulation_steps: 4
-  num_train_epochs: 1
-  logging_steps: 1
-  save_steps: 50
-  bf16: true
-  fp16: false
-  temperature: 0.7
-  top_p: 0.95
-  beta: 0.0
-  loss_type: grpo
-  reward_weights: [2.0, 1.0]
-
 data:
   dataset_name: openai/gsm8k
   subset: main
-  split: train
+  train_split: train
+  eval_split: test
   max_train_samples: null
+  # Full GSM8K test for mid-train reward eval (like SFT).
+  max_eval_samples: null
 
+grpo:
+  # --- rollouts ---
+  num_generations: 4
+  max_completion_length: 512
+  # Sampling for rollouts (train + TRL eval gens). Final pass@k uses configs/eval.yaml.
+  temperature: 0.7
+  top_p: 0.96
+  beta: 0.001
+  loss_type: grpo
+  # TRL weights (answer, format) + partial scores inside format_reward.
+  reward_weights:
+    answer: [2.0]
+    format: [1.0, 0.4, 0.5, 0.1]
+
+  learning_rate: 1.0e-5
+  optim: adamw_torch_fused
+  per_device_train_batch_size: 2
+  # Must be divisible by num_generations_eval (TRL RepeatSampler constraint).
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 4
+  num_train_epochs: 3
+  max_steps: -1
+  gradient_checkpointing: true
+
+  # --- logging ---
+  logging_steps: 1
+  logging_first_step: true
+  logging_strategy: steps
+  log_level: info
+
+  # --- eval (full test; reward metrics, not CE) ---
+  eval_strategy: steps
+  eval_steps: 50
+  # num_generations used at eval (null → same as train num_generations)
+  num_generations_eval: 4
+
+  # --- checkpoints / early stop ---
+  save_strategy: steps
+  save_steps: 50
+  save_total_limit: 2
+  load_best_model_at_end: true
+  metric_for_best_model: eval_reward
+  greater_is_better: true
+
+  # --- dtype / dataloader (MPS: pin_memory off, workers 0) ---
+  bf16: true
+  fp16: false
+  dataloader_pin_memory: false
+  dataloader_num_workers: 0
+  dataloader_drop_last: false
+  remove_unused_columns: false  # keep `answer` for answer_reward
+
+# Thunderbolt: mini1=10.10.0.1 (trainer), mini2=10.10.0.2, mini3=10.10.0.3 (rollouts).
+# HTTP uses TB IP; SSH host stays `mini3` (authorized_keys).
 workers:
-  - url: http://192.168.1.11:8080
-    host: 192.168.1.11
-    user: yuvrajsingh1
-    remote_adapter_dir: ~/grpo_adapters/default/grpo
-  - url: http://192.168.1.12:8080
-    host: 192.168.1.12
-    user: yuvrajsingh1
+  - url: http://10.10.0.3:8080
+    host: mini3
+    user: yuvrajsingh3
     remote_adapter_dir: ~/grpo_adapters/default/grpo
 
 rollouts:
@@ -68,6 +121,8 @@ rollouts:
   max_workers: 8
   logprobs: 1
   completion_path: /v1/completions
+  # Overlap next-batch HTTP gen with trainer compute so vLLM workers stay busy.
+  prefetch: true
 
 sync:
   every_steps: 20

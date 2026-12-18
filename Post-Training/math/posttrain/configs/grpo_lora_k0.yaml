@@ -1,0 +1,115 @@
+# SmolLM2 GRPO LoRA k=0 — remote rollouts (mini3) + trainer (mini1).
+# LoRA HPs match SmolLM SFT LoRA k=0 Optuna best (lr, r, α). No Optuna.
+#   CONFIG=configs/grpo_lora_k0.yaml ./run.sh grpo
+model_name: HuggingFaceTB/SmolLM2-360M-Instruct
+output_dir: outputs/grpo-lora-gsm8k-k0
+seed: 42
+hub_model_id: YuvrajSingh9886/mathy-grpo-lora-k0
+
+use_peft: true
+use_remote_rollouts: true
+
+tracking:
+  backend: trackio
+  project: mathy-grpo-lora
+  space_id: YuvrajSingh9886/mathy-trackio
+  run_name: grpo-lora-gsm8k-k0
+  also_wandb: false
+log_completions: true
+log_unique_prompts: false
+num_completions_to_print: 8
+trackio_rollouts:
+  traces: true
+  max_traces_per_log: null
+eval_config: configs/eval.yaml
+passk_after_train: true
+
+# Same modules + Optuna-best as mathy-sft-lora (k=0 LoRA SFT).
+lora:
+  enabled: true
+  name: grpo
+  r: 16
+  alpha: 128
+  dropout: 0.05
+  tracking_project: mathy-grpo-lora
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+data:
+  dataset_name: openai/gsm8k
+  subset: main
+  train_split: train
+  eval_split: test
+  max_train_samples: null
+  max_eval_samples: null
+
+grpo:
+  num_generations: 4
+  max_completion_length: 512
+  temperature: 0.7
+  top_p: 0.96
+  beta: 0.001
+  loss_type: grpo
+  reward_weights:
+    answer: [2.0]
+    format: [1.0, 0.4, 0.5, 0.1]
+
+  # SFT LoRA k=0: 2.607024758370766e-4
+  learning_rate: 2.607024758370766e-4
+  optim: adamw_torch_fused
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 4
+  gradient_accumulation_steps: 4
+  num_train_epochs: 3
+  max_steps: -1
+  gradient_checkpointing: true
+
+  logging_steps: 1
+  logging_first_step: true
+  logging_strategy: steps
+  log_level: info
+
+  eval_strategy: steps
+  eval_steps: 50
+  num_generations_eval: 4
+
+  save_strategy: steps
+  save_steps: 50
+  save_total_limit: 2
+  load_best_model_at_end: true
+  metric_for_best_model: eval_reward
+  greater_is_better: true
+
+  bf16: true
+  fp16: false
+  dataloader_pin_memory: false
+  dataloader_num_workers: 0
+  dataloader_drop_last: false
+  remove_unused_columns: false
+
+workers:
+  - url: http://10.10.0.3:8080
+    host: mini3
+    user: yuvrajsingh3
+    remote_adapter_dir: ~/grpo_adapters/smollm-lora-k0/grpo
+
+rollouts:
+  request_timeout_s: 120
+  max_workers: 8
+  logprobs: 1
+  completion_path: /v1/completions
+  prefetch: true
+
+sync:
+  every_steps: 20
+  local_adapter_dir: outputs/grpo-lora-gsm8k-k0/adapter_latest
+  health_path: /health
+  health_retries: 30
+  health_interval_s: 2
+  restart_cmd: null

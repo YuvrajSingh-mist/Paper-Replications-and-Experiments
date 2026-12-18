@@ -185,7 +185,7 @@ build_train_yaml_from_best() {
   BEST_JSON_PATH="${OPTUNA_OUT}/best.json" SFT_CONFIG_PATH="${SFT_TRAIN_YAML}" \
   MAX_LENGTH="$MAX_LENGTH" K="$K" FEWSHOT_SEED="$FEWSHOT_SEED" \
   SFT_OUT_DIR="$SFT_OUT" HUB_MODEL="$HUB_MODEL" MODEL_NAME="$MODEL" \
-  FLAG_DIR="$FLAG_DIR" \
+  FLAG_DIR="$FLAG_DIR" SFT_BASE="${SFT_BASE_YAML}" \
   uv run python - <<'PY'
 import json, os
 from pathlib import Path
@@ -214,7 +214,7 @@ ml = int(os.environ["MAX_LENGTH"])
 k = int(os.environ["K"])
 fs = int(os.environ["FEWSHOT_SEED"])
 
-base = Path(os.environ.get("SFT_BASE", "outputs/handoff/gemma_lora_k3_base.yaml"))
+base = Path(os.environ.get("SFT_BASE") or f"outputs/handoff/gemma_lora_k{k}_base.yaml")
 if base.is_file():
     cfg = yaml.safe_load(base.read_text())
 else:
@@ -276,6 +276,11 @@ run_sft() {
   else
     tmux kill-session -t "${TMUX_SFT}" 2>/dev/null || true
     mkdir -p "${SFT_OUT}"
+    RESUME_FLAG=""
+    if compgen -G "${SFT_OUT}/checkpoint-*" > /dev/null; then
+      RESUME_FLAG="--resume"
+      echo "[$(ts)] checkpoints under ${SFT_OUT} — launching with --resume"
+    fi
     tmux new-session -d -s "${TMUX_SFT}" bash -lc "
       export PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"
       cd '${ROOT}'
@@ -285,8 +290,8 @@ run_sft() {
         export HF_TOKEN=\"\$(cat \"\$HOME/.cache/huggingface/token\")\"
         export HUGGING_FACE_HUB_TOKEN=\"\$HF_TOKEN\"
       fi
-      echo \"[start] Gemma LoRA full-data k=${K} (LR/r/α from Gemma-LoRA k=${K} Optuna only) \$(date)\"
-      CONFIG='${SFT_TRAIN_YAML}' ./run.sh sft 2>&1 | tee '${SFT_OUT}/train_console.log'
+      echo \"[start] Gemma LoRA full-data k=${K} (LR/r/α from Gemma-LoRA k=${K} Optuna only) ${RESUME_FLAG} \$(date)\"
+      CONFIG='${SFT_TRAIN_YAML}' ./run.sh sft ${RESUME_FLAG} 2>&1 | tee '${SFT_OUT}/train_console.log'
       echo EXIT:\$?; echo DONE:\$(date)
     "
     echo "[$(ts)] launched tmux ${TMUX_SFT}"

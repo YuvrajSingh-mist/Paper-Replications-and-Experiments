@@ -16,7 +16,11 @@ SYSTEM_PROMPT = (
 
 
 def extract_gsm8k_answer(answer: str) -> str | None:
-    """Final numeric answer from a GSM8K gold string (after ####)."""
+    """Final numeric answer from a GSM8K gold string (after ####).
+
+    Returns:
+        Stripped numeric string, or ``None`` if no ``####`` / ``###`` suffix.
+    """
     match = re.search(r"####\s*(.+)\s*$", answer.strip())
     if not match:
         match = re.search(r"###\s*(.+)\s*$", answer.strip())
@@ -101,6 +105,9 @@ def build_gsm8k_sft_dataset(
 
     When ``num_fewshot>0``, prepends k gold demo turns (seed=``fewshot_seed``).
     Demo pool defaults to the same split; for test targets pass ``fewshot_pool_split="train"``.
+
+    Returns:
+        HF ``Dataset`` with one column ``messages`` (chat turns for SFT).
     """
     targets = _parse_split(dataset_name, subset, split)
     same_pool = fewshot_pool_split is None or fewshot_pool_split == split
@@ -128,7 +135,11 @@ def build_gsm8k_grpo_dataset(
     split: str = "train",
     max_samples: int | None = None,
 ) -> Dataset:
-    """GRPO rows: chat ``prompt`` + numeric ``answer`` gold."""
+    """GRPO rows: chat ``prompt`` + numeric ``answer`` gold.
+
+    Returns:
+        HF ``Dataset`` columns ``prompt`` (list of role/content dicts) and ``answer`` (str).
+    """
     raw = load_dataset(dataset_name, subset, split=split)
     rows: list[dict[str, Any]] = []
     for ex in raw:

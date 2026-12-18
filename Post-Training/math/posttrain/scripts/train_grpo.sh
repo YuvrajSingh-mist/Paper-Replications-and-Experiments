@@ -1,10 +1,24 @@
 #!/usr/bin/env bash
-# Full-model local GRPO (default: configs/grpo.yaml).
+# GRPO train (default: configs/grpo.yaml). Trackio via tracking.backend.
+#   CONFIG=configs/grpo.yaml ./run.sh grpo
+#   CONFIG=configs/grpo.yaml ./run.sh grpo --skip-passk
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-export WANDB_BASE_URL="${WANDB_BASE_URL:-https://api.wandb.ai}"
-export WANDB_PROJECT="${WANDB_PROJECT:-mathy-grpo}"
+export PYTORCH_MPS_HIGH_WATERMARK_RATIO="${PYTORCH_MPS_HIGH_WATERMARK_RATIO:-0.0}"
+export PYTORCH_ENABLE_MPS_FALLBACK="${PYTORCH_ENABLE_MPS_FALLBACK:-1}"
 
-exec uv run grpo --config "${CONFIG:-configs/grpo.yaml}" "$@"
+CONFIG_PATH="${CONFIG:-configs/grpo.yaml}"
+CHECK_FLAG="--check"
+if [[ "${SKIP_LOGIN_CHECK:-0}" == "1" ]]; then
+  CHECK_FLAG=""
+fi
+
+set -a
+# shellcheck disable=SC1091
+source <(uv run python -m common.logging.tracking "${CONFIG_PATH}" --mode grpo ${CHECK_FLAG})
+set +a
+
+echo "GRPO config=${CONFIG_PATH} TRACKIO_PROJECT=${TRACKIO_PROJECT:-mathy-grpo}" >&2
+exec uv run grpo --config "${CONFIG_PATH}" "$@"

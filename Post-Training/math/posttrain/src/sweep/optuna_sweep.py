@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import logging
 import os
@@ -16,16 +17,13 @@ import yaml
 from optuna.pruners import MedianPruner
 from optuna.samplers import TPESampler
 
+from common.helpers import PROJECT_ROOT, load_config, resolve_path
+from sft.train import train_from_config as sft_train_from_config
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("sweep.optuna")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SWEEP = PROJECT_ROOT / "configs" / "sft_optuna.yaml"
-
-
-def _resolve(p: str | Path) -> Path:
-    path = Path(p)
-    return path if path.is_absolute() else PROJECT_ROOT / path
 
 
 def _suggest_params(trial: optuna.Trial, search: dict[str, Any]) -> dict[str, Any]:
@@ -70,8 +68,6 @@ def _make_pruner(study_cfg: dict[str, Any]) -> optuna.pruners.BasePruner | None:
 
 def _apply_sft_search_params(base: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     """Copy base cfg and apply Optuna params (LR + optional LoRA r/alpha)."""
-    import copy
-
     cfg = copy.deepcopy(base)
     if "learning_rate" in params and params["learning_rate"] is not None:
         cfg.setdefault("train", {})["learning_rate"] = float(params["learning_rate"])
@@ -98,8 +94,6 @@ def _run_sft_trial(
     run_name: str,
     study_name: str,
 ) -> dict[str, float]:
-    from sft.train import train_from_config
-
     raw_max_steps = trial_cfg.get("max_steps", None)
     trial_max_steps = None if raw_max_steps is None else int(raw_max_steps)
     trial_epochs = trial_cfg.get("num_train_epochs")
@@ -128,7 +122,7 @@ def _run_sft_trial(
         data.update(data_overrides)
         cfg = {**cfg, "data": data}
     lr = params.get("learning_rate")
-    return train_from_config(
+    return sft_train_from_config(
         cfg,
         max_steps=trial_max_steps,
         num_train_epochs=trial_epochs_f,
@@ -177,33 +171,36 @@ def _run_trial(
             study_name=study_name,
         )
     if stage == "grpo":
-        raise NotImplementedError(
-            "stage=grpo Optuna trials are not wired yet — add a train_from_config-style "
-            "entry in grpo.train, then hook it here."
-        )
-    raise ValueError(f"unknown sweep stage: {stage!r} (expected sft|grpo)")
+        raise ValueError("GRPO Optuna is not supported; tune via configs/grpo.yaml and ./run.sh grpo")
+    raise ValueError(f"unknown sweep stage: {stage!r} (expected sft)")
 
 
-def _objective_value(metrics: dict[str, float]) -> float:
-    if "eval_loss" in metrics:
-        return float(metrics["eval_loss"])
-    if "loss" in metrics:
-        return float(metrics["loss"])
-    raise RuntimeError(f"no loss in metrics: {metrics}")
+def _objective_value(metrics: dict[str, float], *, direction: str = "minimize") -> float:
+    """Pick the study objective from trainer metrics.
+
+    SFT minimizes ``eval_loss``.
+    """
+    direction = str(direction).lower()
+    if direction.startswith("max"):
+        for key in ("eval_reward", "reward", "pass@k"):
+            if key in metrics:
+                return float(metrics[key])
+    for key in ("eval_loss", "loss", "eval_reward", "reward"):
+        if key in metrics:
+            return float(metrics[key])
+    raise RuntimeError(f"no usable objective in metrics: {metrics}")
 
 
 def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
-    from sft.train import load_config
-
     stage = str(sweep_cfg.get("stage") or "sft").lower()
-    base = load_config(_resolve(sweep_cfg["base_config"]))
+    base = load_config(resolve_path(sweep_cfg["base_config"]))
     study_cfg = sweep_cfg["study"]
     trial_cfg = sweep_cfg["trial"]
     search = sweep_cfg.get("search") or {}
     if not search:
         raise ValueError("sweep config needs a non-empty search: block")
 
-    storage_path = _resolve(study_cfg["storage"])
+    storage_path = resolve_path(study_cfg["storage"])
     storage_path.parent.mkdir(parents=True, exist_ok=True)
     storage = f"sqlite:///{storage_path}"
 
@@ -219,7 +216,7 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
         pruner=pruner,
     )
 
-    output_root = _resolve(trial_cfg["output_root"])
+    output_root = resolve_path(trial_cfg["output_root"])
     output_root.mkdir(parents=True, exist_ok=True)
 
     track = sweep_cfg.get("tracking") or {}
@@ -290,7 +287,7 @@ def run_study(sweep_cfg: dict[str, Any]) -> optuna.Study:
                         child.unlink(missing_ok=True)
             raise
 
-        value = _objective_value(metrics)
+        value = _objective_value(metrics, direction=str(study_cfg.get("direction", "minimize")))
         trial.set_user_attr("metrics", metrics)
         trial.set_user_attr("params", params)
         trial.set_user_attr("run_name", run_name)
@@ -393,9 +390,11 @@ def _apply_cli_overrides(sweep_cfg: dict[str, Any], args: argparse.Namespace) ->
         search.setdefault("lora_alpha", {"type": "categorical", "choices": [16, 32, 64, 128]})
         sweep_cfg["search"] = search
         trial["_force_lora"] = True
+        stage = str(sweep_cfg.get("stage") or "sft").lower()
         track = sweep_cfg.setdefault("tracking", {})
-        track.setdefault("project", "mathy-sft-lora-optuna")
-        trial.setdefault("trackio_project", track.get("project", "mathy-sft-lora-optuna"))
+        default_lora_proj = f"mathy-{stage}-lora-optuna"
+        track.setdefault("project", default_lora_proj)
+        trial.setdefault("trackio_project", track.get("project", default_lora_proj))
         if not args.study_tag and args.study_name is None:
             args.study_tag = "lora"
 
@@ -468,7 +467,7 @@ def main() -> None:
     parser.add_argument("--grad-accum", type=int, default=None, help="Override gradient_accumulation_steps")
     args = parser.parse_args()
 
-    sweep_cfg = yaml.safe_load(_resolve(args.config).read_text())
+    sweep_cfg = yaml.safe_load(resolve_path(args.config).read_text())
     sweep_cfg = _apply_cli_overrides(sweep_cfg, args)
     run_study(sweep_cfg)
 

@@ -7,7 +7,9 @@ import argparse
 import sys
 from pathlib import Path
 
+import wandb
 import yaml
+from huggingface_hub import whoami
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -48,12 +50,8 @@ def resolve_wandb(config_path: Path, *, mode: str) -> dict[str, str]:
 
 
 def check_logins(base_url: str) -> None:
-    from huggingface_hub import whoami
-
     info = whoami()
     print(f"HF ok — {info.get('name') or info.get('fullname')}", file=sys.stderr)
-
-    import wandb
 
     ok = wandb.login(host=base_url, prompt=False)
     if not ok:

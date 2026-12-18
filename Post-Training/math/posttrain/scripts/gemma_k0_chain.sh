@@ -162,8 +162,10 @@ build_train_yaml_from_best() {
 import json, yaml
 from pathlib import Path
 best = json.loads(Path("${OPTUNA_OUT}/best.json").read_text())
-params = best.get("params") or best.get("optuna_best_params") or {}
-lr = float(params.get("learning_rate") or best.get("learning_rate") or 1.575e-4)
+params = best.get("best_params") or best.get("params") or best.get("optuna_best_params") or {}
+if "learning_rate" not in params and best.get("learning_rate") is None:
+    raise SystemExit(f"REFUSE: no learning_rate in best.json (keys={list(best.keys())})")
+lr = float(params.get("learning_rate") or best.get("learning_rate"))
 base = yaml.safe_load(Path("${SFT_BASE_YAML}").read_text())
 base["train"]["learning_rate"] = lr
 base["train"]["max_length"] = int(${MAX_LENGTH})
@@ -192,13 +194,18 @@ run_sft() {
   else
     tmux kill-session -t "${TMUX_SFT}" 2>/dev/null || true
     mkdir -p "${SFT_OUT}"
+    RESUME_FLAG=""
+    if compgen -G "${SFT_OUT}/checkpoint-*" > /dev/null; then
+      RESUME_FLAG="--resume"
+      echo "[$(ts)] checkpoints under ${SFT_OUT} — launching with --resume"
+    fi
     tmux new-session -d -s "${TMUX_SFT}" bash -lc "
       export PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"
       cd '${ROOT}'
       export SKIP_LOGIN_CHECK=1 SKIP_TRACKIO_DASH=1
       export PYTORCH_ENABLE_MPS_FALLBACK=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
-      echo \"[start] Gemma full-FT k=0 \$(date)\"
-      CONFIG='${SFT_TRAIN_YAML}' ./run.sh sft 2>&1 | tee '${SFT_OUT}/train_console.log'
+      echo \"[start] Gemma full-FT k=0 ${RESUME_FLAG} \$(date)\"
+      CONFIG='${SFT_TRAIN_YAML}' ./run.sh sft ${RESUME_FLAG} 2>&1 | tee '${SFT_OUT}/train_console.log'
       echo EXIT:\$?; echo DONE:\$(date)
     "
     echo "[$(ts)] launched tmux ${TMUX_SFT}"

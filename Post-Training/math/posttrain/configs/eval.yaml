@@ -16,3 +16,21 @@ log_samples: false
 # Umbrella artifacts dataset (lm_eval/ + optuna/ + …). Models: mathy-sft / mathy-grpo.
 hf_eval_dataset: YuvrajSingh9886/Mathy
 hf_eval_dataset_private: false
+
+# GRPO / SFT final GSM8K pass@k / pass^k — computed by lm-eval task gsm8k_passk
+# (src/eval/tasks/gsm8k_passk.yaml + math-verify). ./run.sh eval-passk
+passk:
+  k: 4
+  n_samples: 4  # draws per problem (= repeats); keep == k unless you want n>k estimator
+  temperature: 0.7
+  top_p: 0.96
+  max_new_tokens: 512
+  max_problems: null  # null = full test (1319); set small for smoke
+  num_fewshot: 0
+  seed: 42
+  log_samples: false
+  output_path: outputs/lm_eval/passk
+  dataset_name: openai/gsm8k
+  subset: main
+  split: test
+

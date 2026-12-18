@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from build_gsm8k_compare_table import MODELS, collect_model  # noqa: E402
+from build_gsm8k_compare_table import main as compare_main  # noqa: E402
 
 # Legible AUTO markers (k=0/1/3 score + format tables). Old H2H names still accepted.
 SCORES_BEGIN = "<!-- AUTO:GSM8K_SCORES -->"
@@ -276,8 +277,6 @@ def cmd_scores(args: argparse.Namespace) -> None:
 
     if not args.skip_compare:
         sys.argv = ["build_gsm8k_compare_table.py", "--out", str(args.compare_out)]
-        from build_gsm8k_compare_table import main as compare_main
-
         compare_main()
 
     text = args.worklog.read_text()

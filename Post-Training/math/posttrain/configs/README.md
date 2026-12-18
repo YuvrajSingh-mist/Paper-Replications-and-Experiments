@@ -18,6 +18,6 @@ CONFIG=configs/sft_optuna.yaml ./run.sh sweep --num-fewshot 2 --fewshot-seed 7 -
 CONFIG=configs/sft_optuna.yaml ./run.sh sweep --lora --study-tag lora
 ```
 
-rsync copies the whole tree; each Mini picks an arm with flags. GRPO Optuna stays a later stage.
+rsync copies the whole tree; each Mini picks an arm with flags. GRPO: edit `grpo.yaml` only (no Optuna study).
 
 Scripts: `./run.sh` · `sync_minis.sh` · `queue_config_unify.sh` · `hub.sh`.

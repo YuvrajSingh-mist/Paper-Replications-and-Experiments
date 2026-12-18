@@ -9,16 +9,29 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import logging
 import os
 from pathlib import Path
 from typing import Any
 
 import torch
-import yaml
-from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
+import wandb
+from peft import LoraConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer, EarlyStoppingCallback, TrainerCallback
+from transformers.trainer_utils import get_last_checkpoint
 from trl import SFTConfig, SFTTrainer
+from trl.chat_template_utils import has_generation_markers
 
+from common.helpers import (
+    PROJECT_ROOT,
+    MpsCacheCallback,
+    OptunaPruningCallback,
+    load_config,
+    pick_torch_dtype,
+    resolve_path,
+    resolve_report_to,
+)
 from common.logging import (
     JsonlMetricsCallback,
     MetricsHygieneCallback,
@@ -33,65 +46,7 @@ logger = logging.getLogger("sft.train")
 os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.0")
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "sft.yaml"
-
-
-class MpsCacheCallback(TrainerCallback):
-    """Periodic MPS cache clear — long runs otherwise fragment and die on loss.item().
-
-    ``empty_cache`` can surface *async* OOM from a prior step; never let that kill the run.
-    """
-
-    def __init__(self, every_steps: int = 10) -> None:
-        self.every_steps = every_steps
-
-    def on_step_end(self, args, state, control, **kwargs):  # noqa: ANN001
-        if not (
-            torch.backends.mps.is_available()
-            and state.global_step
-            and state.global_step % self.every_steps == 0
-        ):
-            return control
-        try:
-            import gc
-
-            gc.collect()
-            torch.mps.synchronize()
-            torch.mps.empty_cache()
-        except RuntimeError as e:
-            logger.warning("mps cache clear skipped at step=%s: %s", state.global_step, e)
-        return control
-
-
-class OptunaPruningCallback(TrainerCallback):
-    """Report ``eval_loss`` each eval; stop early if Optuna's pruner says so."""
-
-    def __init__(self, trial: Any, metric: str = "eval_loss") -> None:
-        self.trial = trial
-        self.metric = metric
-
-    def on_evaluate(self, args, state, control, metrics=None, **kwargs):  # noqa: ANN001
-        import optuna
-
-        if not metrics or self.metric not in metrics:
-            return control
-        value = float(metrics[self.metric])
-        self.trial.report(value, step=int(state.global_step))
-        if self.trial.should_prune():
-            logger.info(
-                "optuna prune trial=%s step=%s %s=%.6f",
-                self.trial.number,
-                state.global_step,
-                self.metric,
-                value,
-            )
-            raise optuna.TrialPruned(
-                f"trial {self.trial.number} pruned at step {state.global_step} "
-                f"({self.metric}={value:.6f})"
-            )
-        return control
-
 
 SMOLLM_TRAINING_CHAT_TEMPLATE = (
     "{% for message in messages %}"
@@ -104,37 +59,6 @@ SMOLLM_TRAINING_CHAT_TEMPLATE = (
     "{% endfor %}"
     "{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}"
 )
-
-
-def load_config(path: Path) -> dict:
-    with path.open() as f:
-        return yaml.safe_load(f)
-
-
-def _resolve_path(p: str | Path) -> Path:
-    path = Path(p)
-    return path if path.is_absolute() else PROJECT_ROOT / path
-
-
-def pick_dtype(*, bf16: bool = False) -> torch.dtype:
-    if bf16 and torch.cuda.is_available():
-        return torch.bfloat16
-    if torch.backends.mps.is_available() or torch.cuda.is_available():
-        return torch.float32
-    return torch.float32
-
-
-def _resolve_report_to(cfg: dict[str, Any], report_to: list[str] | None) -> list[str]:
-    if report_to is not None:
-        return list(report_to)
-    track = cfg.get("tracking") or {}
-    backend = str(track.get("backend") or "trackio").lower()
-    if backend in {"none", "off", "false"}:
-        return ["none"]
-    reporters = [backend]
-    if track.get("also_wandb") and "wandb" not in reporters:
-        reporters.append("wandb")
-    return reporters
 
 
 def train_from_config(
@@ -159,7 +83,7 @@ def train_from_config(
 ) -> dict[str, float]:
     """Run one SFT job. Returns metrics (includes eval_loss when eval ran)."""
     cfg = copy.deepcopy(cfg)
-    out = _resolve_path(output_dir or cfg["output_dir"])
+    out = resolve_path(output_dir or cfg["output_dir"])
     out.mkdir(parents=True, exist_ok=True)
     setup_run_logging(out)
 
@@ -186,14 +110,12 @@ def train_from_config(
 
     t_preview = cfg.get("train") or {}
     if bool(t_preview.get("assistant_only_loss", True)):
-        from trl.chat_template_utils import has_generation_markers
-
         if not has_generation_markers(tokenizer.chat_template or ""):
             tokenizer.chat_template = SMOLLM_TRAINING_CHAT_TEMPLATE
             logger.info("patched chat_template with {% generation %} for assistant_only_loss")
 
     use_bf16 = bool((cfg.get("train") or {}).get("bf16", False))
-    dtype = pick_dtype(bf16=use_bf16)
+    dtype = pick_torch_dtype(bf16=use_bf16)
     use_peft = bool((cfg.get("lora") or {}).get("enabled", False))
     logger.info(
         "loading %s dtype=%s device=accelerate-auto use_peft=%s lr=%s bf16=%s",
@@ -211,8 +133,6 @@ def train_from_config(
 
     peft_config = None
     if use_peft:
-        from peft import LoraConfig
-
         lora_cfg = cfg["lora"]
         peft_config = LoraConfig(
             r=int(lora_cfg.get("r", 16)),
@@ -263,7 +183,7 @@ def train_from_config(
     resolved_run_name = run_name or str(
         track.get("run_name") or wandb_cfg.get("run_name") or out.name
     )
-    report = _resolve_report_to(cfg, report_to)
+    report = resolve_report_to(cfg, report_to)
     resolved_max_steps = -1 if max_steps is None else int(max_steps)
 
     project = str(
@@ -306,8 +226,6 @@ def train_from_config(
     )
 
     if "wandb" in report:
-        import wandb
-
         if wandb.run is None:
             init_kwargs: dict[str, Any] = {
                 "project": os.environ.get("WANDB_PROJECT") or project,
@@ -403,8 +321,6 @@ def train_from_config(
         trainer.add_callback(OptunaPruningCallback(optuna_trial, metric="eval_loss"))
     # Skip early stop when save_model=False (Optuna) — HF still requires metric_for_best_model.
     if use_early_stop:
-        from transformers import EarlyStoppingCallback
-
         trainer.add_callback(
             EarlyStoppingCallback(
                 early_stopping_patience=int(patience_raw),
@@ -417,8 +333,6 @@ def train_from_config(
     metrics: dict[str, float] = {}
     resume_ckpt: str | bool | None = resume_from_checkpoint
     if resume_ckpt is True:
-        from transformers.trainer_utils import get_last_checkpoint
-
         last = get_last_checkpoint(str(out))
         if not last:
             raise FileNotFoundError(f"resume requested but no checkpoint under {out}")
@@ -436,7 +350,7 @@ def train_from_config(
             logger.info("trainer.evaluate() metrics=%s", eval_metrics)
 
         (out / "final_metrics.json").write_text(
-            __import__("json").dumps(metrics, indent=2) + "\n", encoding="utf-8"
+            json.dumps(metrics, indent=2) + "\n", encoding="utf-8"
         )
 
         if save_model:
@@ -446,8 +360,6 @@ def train_from_config(
             logger.info("done → %s", final_dir)
     finally:
         if "wandb" in report:
-            import wandb
-
             if wandb.run is not None:
                 if metrics:
                     wandb.log({f"final/{k}": v for k, v in metrics.items()})

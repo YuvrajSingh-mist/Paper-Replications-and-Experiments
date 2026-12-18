@@ -6,15 +6,24 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
 
+import immutabledict  # noqa: F401 — ifeval / lm-eval dep
+import nltk
 import torch
 import yaml
+from lm_eval import simple_evaluate
+from lm_eval.loggers import EvaluationTracker
+from lm_eval.models.huggingface import HFLM
+from lm_eval.tasks import TaskManager
+
+from common.helpers import PROJECT_ROOT, load_config, resolve_path
+from eval.artifacts import push_single_run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("posttrain.eval")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "eval.yaml"
 CUSTOM_TASKS_DIR = EVAL_DIR / "tasks"
@@ -28,32 +37,6 @@ GSM8K_SYSTEM_PROMPT = (
     "format and style. Think step by step inside <reasoning>...</reasoning>, then put "
     "the final numeric answer inside <answer>...</answer>."
 )
-
-
-def load_config(path: Path) -> dict:
-    """Load YAML config.
-
-    Args:
-        path: Absolute or project-relative YAML path.
-
-    Returns:
-        Parsed mapping (empty dict if file is empty).
-    """
-    with path.open() as f:
-        return yaml.safe_load(f) or {}
-
-
-def _resolve_path(p: str | Path) -> Path:
-    """Resolve path relative to project root if not absolute.
-
-    Args:
-        p: Path string or Path.
-
-    Returns:
-        Absolute Path.
-    """
-    path = Path(p)
-    return path if path.is_absolute() else PROJECT_ROOT / path
 
 
 def pick_device() -> str:
@@ -116,7 +99,7 @@ def resolve_tasks(cfg: dict, tasks_arg: str | None, suite_arg: str | None) -> st
     """
     if tasks_arg:
         p = Path(tasks_arg)
-        resolved = _resolve_path(p)
+        resolved = resolve_path(p)
         if p.suffix == ".txt" and resolved.exists():
             return _read_task_file(resolved)
         return ",".join(t.split("|", 1)[0] for t in tasks_arg.split(",") if t.strip())
@@ -310,7 +293,7 @@ def main() -> None:
         raise SystemExit("pass --model or set model: in configs/eval.yaml")
 
     tasks = resolve_tasks(cfg, args.tasks, args.suite)
-    out_path = _resolve_path(args.output_path or cfg.get("output_path", "outputs/lm_eval"))
+    out_path = resolve_path(args.output_path or cfg.get("output_path", "outputs/lm_eval"))
     out_path.mkdir(parents=True, exist_ok=True)
 
     device = args.device or cfg.get("device") or pick_device()
@@ -340,9 +323,6 @@ def main() -> None:
         fewshot_kw["fewshot_random_seed"] = int(fewshot_seed)
 
     try:
-        import immutabledict  # noqa: F401
-        import nltk
-
         for pkg in ("punkt", "punkt_tab"):
             try:
                 nltk.data.find(f"tokenizers/{pkg}")
@@ -357,10 +337,6 @@ def main() -> None:
     if "fewshot_random_seed" in fewshot_kw:
         logger.info("fewshot_random_seed=%s", fewshot_kw["fewshot_random_seed"])
 
-    from lm_eval import simple_evaluate
-    from lm_eval.loggers import EvaluationTracker
-    from lm_eval.tasks import TaskManager
-
     task_manager = TaskManager(include_path=str(CUSTOM_TASKS_DIR))
     logger.info("lm-eval custom tasks from %s", CUSTOM_TASKS_DIR)
 
@@ -370,8 +346,6 @@ def main() -> None:
         logger.info("gsm8k system_instruction (<reasoning>/<answer> tags)")
 
     # SmolLM Instruct ships generation_config.max_new_tokens=512 which overrides lm-eval.
-    from lm_eval.models.huggingface import HFLM
-
     _hflm_init = HFLM.__init__
 
     def _hflm_init_cap(self, *args, **kwargs):  # type: ignore[no-untyped-def]
@@ -435,10 +409,6 @@ def main() -> None:
             if not str(k).endswith("_stderr") and k not in ("alias",)
         }
         logger.info("%s %s", task_name, flat)
-
-    import os
-
-    from eval.artifacts import push_single_run
 
     hf_repo = cfg.get("hf_eval_dataset")
     if "HF_EVAL_DATASET" in os.environ:

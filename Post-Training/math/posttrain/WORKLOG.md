@@ -477,35 +477,19 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 <!-- AUTO:GSM8K_SCORES -->
 
-<!-- AUTO:OPTUNA_MAX512 -->
-
-### Optuna — full-FT LR @ `max_length=512` (train/eval k=0) · packing
-
-| Field | Value |
-| --- | --- |
-| Study | `sft-gsm8k-lr-k0-max512` |
-| Best trial | **4** |
-| Best `eval_loss` | **0.479493111371994** |
-| Best `learning_rate` | **0.00015751320499779721** |
-| Complete / pruned | 4 / 4 |
-| Next | full-FT → `outputs/sft-gsm8k-full-k0` · eval k=0 × 3 seeds |
-
-_From `best.json` (Optuna subset) — full-data SFT uses this LR._
-
-<!-- /AUTO:OPTUNA_MAX512 -->
-
-
 ### GSM8K scores (k=0 / k=1 / k=3)
 
 | Model | k | strict mean±std | flex mean±std | proper tags % |
 | --- | ---: | ---: | ---: | ---: |
-| Base Instruct | 0 | 0.0000±0.0000 | 0.0819±0.0000 | 0.0±0.0% |
-| Base Instruct | 1 | 0.0470±0.0015 | 0.0872±0.0053 | 52.1±1.3% |
-| Base Instruct | 3 | 0.0826±0.0027 | 0.0869±0.0038 | 91.9±0.6% |
-| **SFT full-FT @512** (`final/`) | **0** | **0.1486±0.0000** | **0.1494±0.0000** | **96.6±0.0%** |
-| **SFT LoRA @512** (`final/`) | **0** | **0.1721±0.0000** | **0.1729±0.0000** | **96.8±0.0%** |
+| Base Instruct | 0 | — | — | — |
+| Base Instruct | 1 | — | — | — |
+| Base Instruct | 3 | — | — | — |
+| **SFT full-FT @512** (`final/`) | **0** | **0.1585±0.0000** | **0.1592±0.0000** | **95.9±0.0%** |
+| **SFT LoRA @512** (`final/`) | 0 | — | — | — |
+| **full-FT k=0** | **0** | **0.1585±0.0000** | **0.1592±0.0000** | **95.9±0.0%** |
 | **full-FT k=1** | **1** | **0.1825±0.0031** | **0.1825±0.0031** | **99.2±0.2%** |
-| **full-FT k=3** | **3** | **0.1660±0.0020** | **0.1660±0.0020** | **99.6±0.1%** |
+| **LoRA k=1** | **1** | **0.1069±0.0015** | **0.1079±0.0018** | **94.7±0.5%** |
+| **LoRA k=3** | **3** | **0.1706±0.0023** | **0.1706±0.0023** | **99.9±0.1%** |
 | GRPO full-FT | 0 | — | — | — |
 | GRPO LoRA | 0 | — | — | — |
 
@@ -513,24 +497,120 @@ _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 
 <!-- /AUTO:GSM8K_SCORES -->
 
-<!-- AUTO:FT_FULL_K1_EVAL1 -->
+<!-- AUTO:FT_LORA_K0_EVAL0 -->
 
-### Final score — SFT full-FT train-k=1 · GSM8K test · **eval-k=1** × 3 seeds
+### Final score — SFT LoRA train-k=0 · GSM8K test · **eval-k=0** × 3 seeds
 
 | Field | Value |
 | --- | --- |
-| Model | `outputs/sft-gsm8k-full-k1/final` |
+| Model | `outputs/sft-gemma-lora-gsm8k-full-k0/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=0** (seed 7) |
+| Eval shots | **k=0** |
+| max_length | 512 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.0569±0.0000** |
+| **flex** | **0.0220±0.0000** |
+| Per-seed strict | {'7': 0.05686125852918878, '42': 0.05686125852918878, '1234': 0.05686125852918878} |
+| Per-seed flex | {'7': 0.021986353297952996, '42': 0.021986353297952996, '1234': 0.021986353297952996} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-lora-k0-gsm8k-k0-3seeds` |
+
+_Scores only — format rates are in the response-format table above._
+
+<!-- /AUTO:FT_LORA_K0_EVAL0 -->
+
+
+<!-- AUTO:FT_LORA_K1_EVAL1 -->
+
+### Final score — SFT LoRA train-k=1 · GSM8K test · **eval-k=1** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gemma-lora-gsm8k-full-k1/final` |
 | Test set | full GSM8K test **n=1319** |
 | Train few-shot | **k=1** (seed 7) |
 | Eval shots | **k=1** |
 | max_length | 1024 |
 | Seeds | 7, 42, 1234 |
 | Decode | greedy · batch=32 · max_gen=1024 |
-| **strict** | **0.1825±0.0031** |
-| **flex** | **0.1825±0.0031** |
-| Per-seed strict | {'7': 0.1819560272934041, '42': 0.17968157695223655, '1234': 0.18574677786201668} |
-| Per-seed flex | {'7': 0.1819560272934041, '42': 0.17968157695223655, '1234': 0.18574677786201668} |
-| Eval root | `outputs/lm_eval/mathy-sft-full-k1-gsm8k-k1-3seeds` |
+| **strict** | **0.1112±0.0022** |
+| **flex** | **0.0662±0.0016** |
+| Per-seed strict | {'7': 0.10993176648976498, '42': 0.10993176648976498, '1234': 0.11372251705837756} |
+| Per-seed flex | {'7': 0.0667172100075815, '42': 0.06444275966641395, '1234': 0.06747536012130402} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-lora-k1-gsm8k-k1-3seeds` |
+
+_Scores only — format rates are in the response-format table above._
+
+<!-- /AUTO:FT_LORA_K1_EVAL1 -->
+
+
+<!-- AUTO:FT_LORA_K3_EVAL3 -->
+
+### Final score — SFT LoRA train-k=3 · GSM8K test · **eval-k=3** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gemma-lora-gsm8k-full-k3/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=3** (seed 7) |
+| Eval shots | **k=3** |
+| max_length | 2048 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.1001±0.0015** |
+| **flex** | **0.0200±0.0024** |
+| Per-seed strict | {'7': 0.10007581501137225, '42': 0.09855951478392722, '1234': 0.10159211523881728} |
+| Per-seed flex | {'7': 0.018953752843062926, '42': 0.022744503411675512, '1234': 0.01819560272934041} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-lora-k3-gsm8k-k3-3seeds` |
+
+_Scores only — format rates are in the response-format table above._
+
+<!-- /AUTO:FT_LORA_K3_EVAL3 -->
+
+
+<!-- AUTO:FT_FULL_K0_EVAL0 -->
+
+### Final score — SFT full-FT train-k=0 · GSM8K test · **eval-k=0** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gemma-gsm8k-full-k0/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=0** (seed 7) |
+| Eval shots | **k=0** |
+| max_length | 512 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.0660±0.0000** |
+| **flex** | **0.0667±0.0000** |
+| Per-seed strict | {'7': 0.06595905989385899, '42': 0.06595905989385899, '1234': 0.06595905989385899} |
+| Per-seed flex | {'7': 0.0667172100075815, '42': 0.0667172100075815, '1234': 0.0667172100075815} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-full-k0-gsm8k-k0-3seeds` |
+
+_Scores only — format rates are in the response-format table above._
+
+<!-- /AUTO:FT_FULL_K0_EVAL0 -->
+
+
+<!-- AUTO:FT_FULL_K1_EVAL1 -->
+
+### Final score — SFT full-FT train-k=1 · GSM8K test · **eval-k=1** × 3 seeds
+
+| Field | Value |
+| --- | --- |
+| Model | `outputs/sft-gemma-gsm8k-full-k1/final` |
+| Test set | full GSM8K test **n=1319** |
+| Train few-shot | **k=1** (seed 7) |
+| Eval shots | **k=1** |
+| max_length | 1024 |
+| Seeds | 7, 42, 1234 |
+| Decode | greedy · batch=32 · max_gen=1024 |
+| **strict** | **0.1064±0.0063** |
+| **flex** | **0.1066±0.0064** |
+| Per-seed strict | {'7': 0.11144806671721001, '42': 0.10841546626231995, '1234': 0.09931766489764973} |
+| Per-seed flex | {'7': 0.11144806671721001, '42': 0.10917361637604246, '1234': 0.09931766489764973} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-full-k1-gsm8k-k1-3seeds` |
 
 _Scores only — format rates are in the response-format table above._
 
@@ -543,18 +623,18 @@ _Scores only — format rates are in the response-format table above._
 
 | Field | Value |
 | --- | --- |
-| Model | `outputs/sft-gsm8k-full-k3/final` |
+| Model | `outputs/sft-gemma-gsm8k-full-k3/final` |
 | Test set | full GSM8K test **n=1319** |
 | Train few-shot | **k=3** (seed 7) |
 | Eval shots | **k=3** |
 | max_length | 2048 |
 | Seeds | 7, 42, 1234 |
 | Decode | greedy · batch=32 · max_gen=1024 |
-| **strict** | **0.1660±0.0020** |
-| **flex** | **0.1660±0.0020** |
-| Per-seed strict | {'7': 0.1683093252463988, '42': 0.1652767247915087, '1234': 0.1645185746777862} |
-| Per-seed flex | {'7': 0.1683093252463988, '42': 0.1652767247915087, '1234': 0.1645185746777862} |
-| Eval root | `outputs/lm_eval/mathy-sft-full-k3-gsm8k-k3-3seeds` |
+| **strict** | **0.0983±0.0022** |
+| **flex** | **0.0983±0.0022** |
+| Per-seed strict | {'7': 0.09704321455648218, '42': 0.09704321455648218, '1234': 0.10083396512509477} |
+| Per-seed flex | {'7': 0.09704321455648218, '42': 0.09704321455648218, '1234': 0.10083396512509477} |
+| Eval root | `outputs/lm_eval/mathy-gemma-sft-full-k3-gsm8k-k3-3seeds` |
 
 _Scores only — format rates are in the response-format table above._
 
@@ -563,18 +643,18 @@ _Scores only — format rates are in the response-format table above._
 
 <!-- AUTO:GSM8K_FORMAT_RATES -->
 
-### Response format rates
+### Response format rates (k=0 / k=1 / k=3)
 
 One column per finished evaluation that has `answers_gsm8k.json`. Round-1 full fine-tune / LoRA use **k=0**; k-shot runs use their eval-k.
 
-| Pattern | Base k=0 | Base k=1 | Base k=3 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=1 | full-FT k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | 0.0±0.0% | 91.6±0.6% | 93.0±0.5% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
-| Both `<answer>`…`</answer>` | 0.0±0.0% | 52.4±1.3% | 91.9±0.5% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
-| Proper format (reasoning **and** answer tags) | 0.0±0.0% | 52.1±1.3% | 91.9±0.6% | 96.6±0.0% | 96.8±0.0% | 99.2±0.2% | 99.6±0.1% | — | — |
-| No tags, step-by-step prose | 99.8±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
-| Opened but never closed | 0.0±0.0% | 47.3±1.3% | 7.5±0.6% | 3.4±0.0% | 3.2±0.0% | 0.8±0.2% | 0.4±0.1% | — | — |
-| Closed without opening | 0.0±0.0% | 0.1±0.1% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Pattern | Base k=0 | Base k=1 | Base k=3 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=0 | full-FT k=1 | LoRA k=1 | LoRA k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both `<reasoning>`…`</reasoning>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
+| Both `<answer>`…`</answer>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
+| Proper format (reasoning **and** answer tags) | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
+| No tags, step-by-step prose | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Opened but never closed | — | — | — | 4.1±0.0% | — | 4.1±0.0% | 0.8±0.2% | 5.3±0.5% | 0.1±0.1% | — | — |
+| Closed without opening | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 

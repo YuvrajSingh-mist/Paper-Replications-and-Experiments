@@ -130,24 +130,31 @@ PY
 setup_worker() {
   echo "==> worker env (vllm-metal) for remote GRPO rollouts"
   ensure_uv
+  # Always refresh from upstream install.sh → ~/.venv-vllm-metal (tracks latest
+  # vllm-metal nightly / release). Brew formula can lag; do not short-circuit.
+  echo "installing/upgrading via https://github.com/vllm-project/vllm-metal install.sh"
+  curl -fsSL https://raw.githubusercontent.com/vllm-project/vllm-metal/main/install.sh | bash
   if command -v brew >/dev/null 2>&1; then
     if ! brew tap | grep -q '^vllm-project/vllm-metal$'; then
-      brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal
+      brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal || true
     fi
-    if ! brew list --formula vllm-project/vllm-metal/vllm-metal >/dev/null 2>&1; then
-      brew install vllm-project/vllm-metal/vllm-metal
-    else
-      echo "vllm-metal already installed via brew"
-    fi
-  else
-    echo "Homebrew not found — upstream install.sh → ~/.venv-vllm-metal"
-    curl -fsSL https://raw.githubusercontent.com/vllm-project/vllm-metal/main/install.sh | bash
+    # Optional brew formula — best-effort; venv from install.sh is the runtime we use.
+    brew upgrade vllm-project/vllm-metal/vllm-metal 2>/dev/null \
+      || brew install vllm-project/vllm-metal/vllm-metal 2>/dev/null \
+      || true
   fi
 
   mkdir -p "${HOME}/grpo_adapters/default/grpo"
   echo
+  if [[ -f "${HOME}/.venv-vllm-metal/bin/activate" ]]; then
+    # shellcheck disable=SC1091
+    source "${HOME}/.venv-vllm-metal/bin/activate"
+    python -c "import importlib.metadata as m; print('vllm-metal', m.version('vllm-metal'), 'vllm', m.version('vllm'))" \
+      || true
+  fi
   echo "worker ready: ./run.sh serve-worker"
   echo "edit configs/grpo.yaml workers[] (host / user / url) for this LAN"
+  echo "note: Ray DP/PP in vllm-metal rejects LoRA — GRPO LoRA stay on our HTTP workers + rsync reload"
 }
 
 if (( need_train )); then setup_train; fi

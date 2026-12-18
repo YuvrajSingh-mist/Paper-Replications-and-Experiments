@@ -6,7 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
+import trackio  # noqa: F401
+import wandb
 import yaml
+from huggingface_hub import whoami
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -53,18 +56,12 @@ def resolve_tracking(config_path: Path, *, mode: str) -> dict[str, str]:
 
 
 def check_logins(*, need_wandb: bool = False, wandb_host: str = "https://api.wandb.ai") -> None:
-    from huggingface_hub import whoami
-
     info = whoami()
     print(f"HF ok — {info.get('name') or info.get('fullname')}", file=sys.stderr)
-
-    import trackio  # noqa: F401
 
     print(f"Trackio ok — {trackio.__version__}", file=sys.stderr)
 
     if need_wandb:
-        import wandb
-
         ok = wandb.login(host=wandb_host, prompt=False)
         if not ok:
             raise SystemExit(

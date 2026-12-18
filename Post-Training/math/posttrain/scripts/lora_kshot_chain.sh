@@ -200,12 +200,17 @@ Path(os.environ["SFT_CONFIG_PATH"]).write_text(yaml.safe_dump(cfg, sort_keys=Fal
 print(f"wrote LoRA train cfg lr={lr} r={r} alpha={alpha} k={k} max={ml}")
 PY
   tmux kill-session -t "${TMUX_SFT}" 2>/dev/null || true
+  RESUME_FLAG=""
+  if compgen -G "${SFT_OUT}/checkpoint-*" > /dev/null; then
+    RESUME_FLAG="--resume"
+    echo "[$(ts)] checkpoints under ${SFT_OUT} — launching with --resume"
+  fi
   tmux new-session -d -s "${TMUX_SFT}" bash -lc "
     export PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"
     cd '${ROOT}'
     export SKIP_LOGIN_CHECK=1 PYTORCH_ENABLE_MPS_FALLBACK=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
-    echo \"[start] LoRA full-data SFT k=${K} \$(date)\"
-    CONFIG='${SFT_CONFIG}' ./run.sh sft 2>&1 | tee '${SFT_OUT}/train_console.log'
+    echo \"[start] LoRA full-data SFT k=${K} ${RESUME_FLAG} \$(date)\"
+    CONFIG='${SFT_CONFIG}' ./run.sh sft ${RESUME_FLAG} 2>&1 | tee '${SFT_OUT}/train_console.log'
     echo EXIT:\$?; echo DONE:\$(date)
   "
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"${FLAG_DIR}/lora_k${K}_sft_started"

@@ -14,14 +14,22 @@ from transformers import TrainerCallback, TrainerControl, TrainerState, Training
 logger = logging.getLogger(__name__)
 
 
-def _expand_remote(path: str) -> str:
-    return path.replace("//", "/")
+def _expand_remote(path: str, user: str | None = None) -> str:
+    """Normalize remote adapter path; expand leading ~ for the worker user."""
+    path = path.replace("//", "/")
+    if path.startswith("~/") or path == "~":
+        # macOS Mini workers: /Users/<user>/… (avoid sending literal ~ to vLLM).
+        home = f"/Users/{user}" if user else "~"
+        path = home + path[1:]
+    return path
 
 
 def rsync_adapter(local_dir: Path, user: str, host: str, remote_dir: str) -> None:
-    remote = f"{user}@{host}:{_expand_remote(remote_dir)}/"
+    """Rsync ``local_dir`` to ``user@host:remote_dir`` (mkdir remote first)."""
+    remote_dir = _expand_remote(remote_dir, user)
+    remote = f"{user}@{host}:{remote_dir}/"
     subprocess.run(
-        ["ssh", f"{user}@{host}", f"mkdir -p {_expand_remote(remote_dir)}"],
+        ["ssh", f"{user}@{host}", f"mkdir -p {remote_dir}"],
         check=True,
         timeout=60,
     )
@@ -37,6 +45,7 @@ def rsync_adapter(local_dir: Path, user: str, host: str, remote_dir: str) -> Non
 
 
 def wait_healthy(url: str, path: str, retries: int, interval_s: float) -> None:
+    """Poll ``url+path`` until HTTP status < 500 or raise ``RuntimeError``."""
     health = f"{url.rstrip('/')}{path}"
     last_err: Exception | None = None
     for attempt in range(1, retries + 1):
@@ -51,16 +60,45 @@ def wait_healthy(url: str, path: str, retries: int, interval_s: float) -> None:
     raise RuntimeError(f"worker not healthy: {health} ({last_err})")
 
 
-def load_lora_adapter(url: str, lora_name: str, remote_adapter_dir: str) -> None:
-    """vLLM / vllm-metal runtime LoRA reload (needs VLLM_ALLOW_RUNTIME_LORA_UPDATING=1)."""
+def unload_lora_adapter(url: str, lora_name: str) -> None:
+    """Best-effort unload so a fresh load picks up rsynced weights."""
+    endpoint = f"{url.rstrip('/')}/v1/unload_lora_adapter"
+    try:
+        r = requests.post(endpoint, json={"lora_name": lora_name}, timeout=60)
+        if r.status_code in (200, 404):
+            logger.info("unload_lora_adapter %s → %s", lora_name, r.status_code)
+            return
+        logger.warning(
+            "unload_lora_adapter %s: %s %s", lora_name, r.status_code, r.text[:200]
+        )
+    except Exception as e:  # noqa: BLE001 — best-effort before reload
+        logger.warning("unload_lora_adapter %s failed: %s", lora_name, e)
+
+
+def load_lora_adapter(
+    url: str,
+    lora_name: str,
+    remote_adapter_dir: str,
+    *,
+    user: str | None = None,
+) -> None:
+    """vLLM / vllm-metal runtime LoRA reload (needs VLLM_ALLOW_RUNTIME_LORA_UPDATING=1).
+
+    vllm-metal often ignores load_inplace and 400s when the name is already mounted —
+    unload then load is the reliable path. Absolute lora_path required (no ~).
+    """
+    lora_path = _expand_remote(remote_adapter_dir, user)
+    unload_lora_adapter(url, lora_name)
     endpoint = f"{url.rstrip('/')}/v1/load_lora_adapter"
     payload = {
         "lora_name": lora_name,
-        "lora_path": _expand_remote(remote_adapter_dir),
-        "load_exists": True,
+        "lora_path": lora_path,
+        "load_inplace": True,
     }
     logger.info("load_lora_adapter %s %s", endpoint, payload)
     r = requests.post(endpoint, json=payload, timeout=120)
+    if not r.ok:
+        logger.error("load_lora_adapter failed: %s %s", r.status_code, r.text[:500])
     r.raise_for_status()
 
 
@@ -72,17 +110,28 @@ def maybe_restart_worker(user: str, host: str, restart_cmd: str | None) -> None:
 
 
 def sync_workers(local_adapter_dir: Path, cfg: dict[str, Any]) -> None:
+    """Rsync adapter to each worker in ``cfg['workers']``, then unload+load LoRA on vLLM."""
     sync_cfg = cfg["sync"]
     lora_name = cfg["lora"]["name"]
+    t0 = time.perf_counter()
     for worker in cfg["workers"]:
+        t_rs = time.perf_counter()
         rsync_adapter(
             local_adapter_dir,
             worker["user"],
             worker["host"],
             worker["remote_adapter_dir"],
         )
+        rsync_s = time.perf_counter() - t_rs
+        t_ld = time.perf_counter()
         try:
-            load_lora_adapter(worker["url"], lora_name, worker["remote_adapter_dir"])
+            load_lora_adapter(
+                worker["url"],
+                lora_name,
+                worker["remote_adapter_dir"],
+                user=worker.get("user"),
+            )
+            load_s = time.perf_counter() - t_ld
         except Exception as e:  # noqa: BLE001
             logger.exception("load_lora_adapter failed on %s: %s", worker["url"], e)
             maybe_restart_worker(worker["user"], worker["host"], sync_cfg.get("restart_cmd"))
@@ -92,17 +141,41 @@ def sync_workers(local_adapter_dir: Path, cfg: dict[str, Any]) -> None:
                 int(sync_cfg.get("health_retries", 30)),
                 float(sync_cfg.get("health_interval_s", 2)),
             )
-            load_lora_adapter(worker["url"], lora_name, worker["remote_adapter_dir"])
+            t_ld = time.perf_counter()
+            load_lora_adapter(
+                worker["url"],
+                lora_name,
+                worker["remote_adapter_dir"],
+                user=worker.get("user"),
+            )
+            load_s = time.perf_counter() - t_ld
+        logger.info(
+            "weight sync %s@%s rsync=%.2fs load_lora=%.2fs",
+            worker["user"],
+            worker["host"],
+            rsync_s,
+            load_s,
+        )
+    logger.info("weight sync all workers wall=%.2fs", time.perf_counter() - t0)
 
 
 class WeightSyncCallback(TrainerCallback):
-    """Save PEFT adapter every N steps, rsync, reload on vllm-metal workers."""
+    """Every ``sync.every_steps``: save PEFT adapter, ``sync_workers``, invalidate prefetch."""
 
-    def __init__(self, cfg: dict[str, Any], model: Any):
+    def __init__(
+        self,
+        cfg: dict[str, Any],
+        model: Any,
+        *,
+        prefetch: Any | None = None,
+        trainer: Any | None = None,
+    ):
         self.cfg = cfg
         self.model = model
         self.every = int(cfg["sync"].get("every_steps", 0))
         self.local_dir = Path(cfg["sync"]["local_adapter_dir"])
+        self.prefetch = prefetch
+        self.trainer = trainer
 
     def on_step_end(
         self,
@@ -122,4 +195,7 @@ class WeightSyncCallback(TrainerCallback):
         logger.info("weight sync at step %d → %s", state.global_step, self.local_dir)
         unwrapped.save_pretrained(self.local_dir)
         sync_workers(self.local_dir, self.cfg)
+        # Stale policy on workers → drop in-flight next-batch rollouts and resubmit.
+        if self.prefetch is not None and hasattr(self.prefetch, "invalidate"):
+            self.prefetch.invalidate(self.trainer)
         return control

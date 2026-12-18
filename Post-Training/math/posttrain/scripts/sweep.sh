@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Optuna sweep (stage + search space in YAML).
 #   CONFIG=configs/sft_optuna.yaml ./run.sh sweep
-#   CONFIG=configs/sft_lora_optuna.yaml ./run.sh sweep
+#   CONFIG=configs/sft_optuna.yaml ./run.sh sweep --lora
 # Next-run (no YAML fork): pass flags through to optuna_sweep, e.g.
 #   CONFIG=configs/sft_optuna.yaml ./run.sh sweep --num-fewshot 5 --auto-study-paths
 # Live parallel studies: use separate CONFIG or --study-tag so .db paths differ.

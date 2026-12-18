@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import statistics
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -160,7 +161,7 @@ def write_summary(root: Path, by_k: dict[int, dict[str, list]], model: str) -> N
     print(text)
     out = root / "summary_block.txt"
     out.write_text(text)
-    print(f"wrote {out} (paste into WORKLOG.md — do not add new .md files)", file=__import__("sys").stderr)
+    print(f"wrote {out} (paste into WORKLOG.md — do not add new .md files)", file=sys.stderr)
 
 
 def main() -> None:

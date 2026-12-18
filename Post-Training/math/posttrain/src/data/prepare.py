@@ -8,10 +8,11 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from data.gsm8k import build_gsm8k_grpo_dataset, build_gsm8k_sft_dataset, extract_gsm8k_answer
 from datasets import load_dataset
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from common.helpers import PROJECT_ROOT
+from data.gsm8k import build_gsm8k_grpo_dataset, build_gsm8k_sft_dataset, extract_gsm8k_answer
+
 DEFAULT_OUT = PROJECT_ROOT / "outputs" / "data" / "gsm8k"
 
 

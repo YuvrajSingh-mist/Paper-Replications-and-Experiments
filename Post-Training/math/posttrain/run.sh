@@ -15,8 +15,10 @@ Usage: ./run.sh <command> [args…]
   sweep [optuna flags…]            Optuna HPO (CONFIG=configs/sft_optuna.yaml)
   grpo [grpo flags…]               GRPO train (configs/grpo.yaml)
   eval [model] [eval flags…]       lm-eval (default model from configs/eval.yaml)
+  eval-passk [flags…]              GSM8K pass@k / pass^k (GRPO final test)
   eval-split [model] […]           instruct suite, one process per task
   eval-ksweep […]                  GSM8K k×seed sweep
+  audit-gold [flags…]              math-verify gold parse audit (train/test)
   serve-worker […]                 vllm-metal rollout worker
   pipeline [--skip-sft] [--skip-grpo] [--skip-eval]
                                    data → (sft) → (grpo) → (eval-split)
@@ -98,6 +100,14 @@ case "$cmd" in
   eval-ksweep|ksweep)
     need_venv
     exec bash "${ROOT}/scripts/eval_gsm8k_ksweep_seeds.sh" "$@"
+    ;;
+  eval-passk|passk)
+    need_venv
+    exec uv run eval-passk --config "${CONFIG:-configs/eval.yaml}" "$@"
+    ;;
+  audit-gold|gold-audit)
+    need_venv
+    exec uv run grpo-audit-gold --config "${CONFIG:-configs/grpo.yaml}" "$@"
     ;;
   serve-worker|worker)
     exec bash "${ROOT}/scripts/serve_worker.sh" "$@"

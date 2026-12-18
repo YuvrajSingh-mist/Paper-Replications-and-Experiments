@@ -235,12 +235,17 @@ print(f"wrote {cfg_path} lr={lr} trial={trial_n} num_fewshot={k} fewshot_seed={f
 PY
 
   tmux kill-session -t "${TMUX_SFT}" 2>/dev/null || true
+  RESUME_FLAG=""
+  if compgen -G "${SFT_OUT}/checkpoint-*" > /dev/null; then
+    RESUME_FLAG="--resume"
+    echo "[$(ts)] checkpoints under ${SFT_OUT} — launching with --resume"
+  fi
   tmux new-session -d -s "${TMUX_SFT}" bash -lc "
     export PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:\$PATH\"
     cd '${ROOT}'
     export SKIP_LOGIN_CHECK=1 PYTORCH_ENABLE_MPS_FALLBACK=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.0
-    echo \"[start] full-FT SFT k=${K} max${MAX_LENGTH} \$(date)\"
-    CONFIG='${SFT_CONFIG}' ./run.sh sft 2>&1 | tee '${SFT_OUT}/train_console.log'
+    echo \"[start] full-FT SFT k=${K} max${MAX_LENGTH} ${RESUME_FLAG} \$(date)\"
+    CONFIG='${SFT_CONFIG}' ./run.sh sft ${RESUME_FLAG} 2>&1 | tee '${SFT_OUT}/train_console.log'
     echo EXIT:\$?
     echo DONE:\$(date)
   "
