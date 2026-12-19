@@ -14,6 +14,9 @@ doc_to_text: "{{question}}"
 doc_to_target: "{{ answer.split('####')[-1].strip() }}"
 process_results: !function gsm8k_passk.process_results
 metric_list:
+  - metric: pass@1
+    aggregation: mean
+    higher_is_better: true
   - metric: pass@k
     aggregation: mean
     higher_is_better: true
@@ -31,7 +34,7 @@ generation_kwargs:
     - "<eos>"
   do_sample: true
   temperature: 0.7
-  top_p: 0.96
+  top_p: 0.95
   max_gen_toks: 512
 repeats: 4
 num_fewshot: 0

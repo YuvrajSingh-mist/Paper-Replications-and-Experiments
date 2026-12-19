@@ -134,11 +134,13 @@ def format_reward(
     prompts: list[Any],
     completions: list[Any],
     log_extra: Any | None = None,
+    log_metric: Any | None = None,
     **kwargs: Any,
 ) -> list[float]:
     """Partial credit for ``<reasoning>`` / ``<answer>`` tags (see ``score_format_reward``).
 
-    When TRL passes ``log_extra``, logs tag presence/content flags for Trackio.
+    When TRL passes ``log_extra`` / ``log_metric``, logs per-row flags to the
+    completions table and batch fractions to Trackio/W&B scalar metrics.
 
     Returns:
         One float per completion in ``[0.0, 0.9]`` (0, 0.1, 0.4, 0.5, or 0.9 typical).
@@ -162,6 +164,12 @@ def format_reward(
         log_extra("format_reasoning_content", reasoning_content)
         log_extra("format_answer_tag", answer_tag)
         log_extra("format_answer_numeric", answer_numeric)
+    if log_metric is not None and rewards:
+        n = float(len(rewards))
+        log_metric("format/reasoning_tag", sum(reasoning_tag) / n)
+        log_metric("format/reasoning_content", sum(reasoning_content) / n)
+        log_metric("format/answer_tag", sum(answer_tag) / n)
+        log_metric("format/answer_numeric", sum(answer_numeric) / n)
     return rewards
 
 
@@ -179,12 +187,14 @@ def answer_reward(
     completions: list[Any],
     answer: list[str],
     log_extra: Any | None = None,
+    log_metric: Any | None = None,
     **kwargs: Any,
 ) -> list[float | None]:
     """math-verify correctness; ``None`` when gold is unparseable (excluded by TRL).
 
-    Logs ``gold`` + ``extracted`` (inner ``<answer>`` or full text) into the TRL
-    completions table via ``log_extra`` for Trackio/W&B.
+    Logs ``gold`` + ``extracted`` into the completions table via ``log_extra``, and
+    reuses ``eval.tasks.gsm8k_passk.pass_at_k`` to log ``pass@1`` and
+    ``answer/strict_tag`` scalar metrics via ``log_metric`` for Trackio/W&B.
 
     Returns:
         Per-completion reward: ``1.0``, ``0.0``, or ``None`` (unparseable gold — TRL skips that row).
@@ -192,14 +202,32 @@ def answer_reward(
     rewards: list[float | None] = []
     golds: list[str] = []
     extracted: list[str] = []
+    pass1_scores: list[float] = []
+    strict_tag_scores: list[float] = []
+    pass_at_k = None
+    if log_metric is not None:
+        from eval.tasks.gsm8k_passk import pass_at_k as _pass_at_k
+
+        pass_at_k = _pass_at_k
+
     for completion, gold in zip(completions, answer, strict=True):
         text = _completion_text(completion)
         gold_s = str(gold).strip()
         span = _answer_span(text)
         golds.append(gold_s)
         extracted.append(span)
-        rewards.append(_answer_correct(text, gold_s))
+        r = _answer_correct(text, gold_s)
+        rewards.append(r)
+        if pass_at_k is not None and r is not None:
+            correct = 1 if r >= 0.5 else 0
+            pass1_scores.append(pass_at_k(1, correct, 1))
+            has_tag = bool(_ANSWER_TAG.search(text))
+            strict_tag_scores.append(1.0 if (has_tag and correct) else 0.0)
     if log_extra is not None:
         log_extra("gold", golds)
         log_extra("extracted", extracted)
+    if log_metric is not None and pass1_scores:
+        n = float(len(pass1_scores))
+        log_metric("pass@1", sum(pass1_scores) / n)
+        log_metric("answer/strict_tag", sum(strict_tag_scores) / n)
     return rewards

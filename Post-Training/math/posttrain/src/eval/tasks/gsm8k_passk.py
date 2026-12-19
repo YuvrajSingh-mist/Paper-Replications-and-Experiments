@@ -57,6 +57,7 @@ def process_results(doc: dict[str, Any], results: list[Any]) -> dict[str, float]
     c = sum(1 for x in corrects if x)
     k = n
     return {
+        "pass@1": pass_at_k(n, c, 1),
         "pass@k": pass_at_k(n, c, k),
         "pass^k": pass_hat_k(n, c, k),
         "correct_rate": (c / n) if n else 0.0,

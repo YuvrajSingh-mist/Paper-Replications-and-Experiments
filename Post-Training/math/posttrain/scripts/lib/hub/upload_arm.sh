@@ -22,7 +22,7 @@ FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 # Dataset paths always include explicit -k{K} (including k0). Model ids keep legacy
 # mathy-sft / mathy-sft-lora aliases for k=0.
 if [[ "$KIND" == "full" ]]; then
-  DATA_PREFIX="sft/full-k${K}"
+  DATA_PREFIX="${DATA_PREFIX:-sft/full-k${K}}"
   HUB_OPTUNA_PREFIX="optuna/sft-full-k${K}"
   if [[ "$K" == "0" ]]; then
     SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full}"
@@ -42,7 +42,7 @@ if [[ "$KIND" == "full" ]]; then
   BEST_JSON="${BEST_JSON:-${FLAG_DIR}/ft_k${K}_optuna_best.json}"
   DONE_FLAG="${DONE_FLAG:-${FLAG_DIR}/ft_k${K}_hub_upload_done}"
 elif [[ "$KIND" == "lora" ]]; then
-  DATA_PREFIX="sft/lora-k${K}"
+  DATA_PREFIX="${DATA_PREFIX:-sft/lora-k${K}}"
   HUB_OPTUNA_PREFIX="optuna/sft-lora-k${K}"
   if [[ "$K" == "0" ]]; then
     SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full}"
@@ -93,6 +93,7 @@ export KIND K EVAL_K HUB_MODEL HUB_DATA DATA_PREFIX SFT_OUT EVAL_OUT \
 
 uv run python - <<'PY'
 from pathlib import Path
+import json
 import os
 from huggingface_hub import HfApi, create_repo
 
@@ -107,13 +108,26 @@ out = Path(os.environ["SFT_OUT"])
 final = Path(os.environ["FINAL"])
 coll = os.environ["COLL"]
 
+base_model = os.environ.get("BASE_MODEL", "")
+if not base_model:
+    ac = final / "adapter_config.json"
+    if ac.exists():
+        raw_base = str((json.loads(ac.read_text())).get("base_model_name_or_path") or "")
+        if "gemma-3-270m-it" in raw_base.lower():
+            base_model = "google/gemma-3-270m-it"
+        elif raw_base and not raw_base.startswith("/"):
+            base_model = raw_base
+if not base_model:
+    base_model = "google/gemma-3-270m-it" if "gemma" in model_repo.lower() else "HuggingFaceTB/SmolLM2-360M-Instruct"
+model_tag = "gemma-3-270m-it" if "gemma" in base_model.lower() else "smollm2"
+
 create_repo(model_repo, repo_type="model", exist_ok=True, private=False)
 tag_k = f"k{k}" if k != "0" else "k0"
 kind_tag = "lora" if kind == "lora" else "full-ft"
 card = f"""---
 license: apache-2.0
-base_model: HuggingFaceTB/SmolLM2-360M-Instruct
-tags: [mathy, gsm8k, sft, smollm2, {kind_tag}, {tag_k}]
+base_model: {base_model}
+tags: [mathy, gsm8k, sft, {model_tag}, {kind_tag}, {tag_k}]
 ---
 # Mathy SFT — {"LoRA" if kind == "lora" else "full-FT"} (train-k={k})
 
@@ -127,7 +141,8 @@ api.upload_folder(
     repo_id=model_repo,
     repo_type="model",
     commit_message=f"{model_repo} final/ (train-k={k})",
-    # Trainer/ensure_best may leave optimizer/scheduler in final/; keep Hub lean.
+    # Replace prior files on Hub cleanly while keeping mid-run/optimizer state out.
+    delete_patterns=["*"],
     ignore_patterns=["*.pt", "rng_state*", "trainer_state.json", "scheduler.pt"],
 )
 print(f"model → https://huggingface.co/{model_repo}")

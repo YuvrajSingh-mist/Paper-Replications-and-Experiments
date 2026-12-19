@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from peft import LoraConfig
+from peft import LoraConfig, PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, EarlyStoppingCallback
 from trl import GRPOConfig, GRPOTrainer
 
@@ -29,7 +29,7 @@ from common.logging.tracking import check_logins, resolve_tracking
 from data.gsm8k import build_gsm8k_grpo_dataset
 from grpo.reward_weights import resolve_reward_weights
 from grpo.rewards import answer_reward, configure_format_partial_weights, format_reward
-from grpo.trackio_rollouts import TrackioRolloutLoggingMixin
+from grpo.trackio_rollouts import TrackioRolloutLoggingMixin, install_grouped_trackio_callback
 from grpo.workers import (
     PipelinedGRPOTrainer,
     PrefetchRolloutFunc,
@@ -126,15 +126,21 @@ def train_from_config(
 
     peft_config = None
     if use_peft:
-        lora_cfg = cfg["lora"]
-        peft_config = LoraConfig(
-            r=int(lora_cfg["r"]),
-            lora_alpha=int(lora_cfg["alpha"]),
-            lora_dropout=float(lora_cfg.get("dropout", 0.0)),
-            target_modules=list(lora_cfg["target_modules"]),
-            task_type="CAUSAL_LM",
-            bias="none",
-        )
+        init_path = cfg.get("lora_init_path")
+        if init_path:
+            init_p = resolve_path(init_path)
+            logger.info("loading trainable LoRA from %s", init_p)
+            model = PeftModel.from_pretrained(model, str(init_p), is_trainable=True)
+        else:
+            lora_cfg = cfg["lora"]
+            peft_config = LoraConfig(
+                r=int(lora_cfg["r"]),
+                lora_alpha=int(lora_cfg["alpha"]),
+                lora_dropout=float(lora_cfg.get("dropout", 0.0)),
+                target_modules=list(lora_cfg["target_modules"]),
+                task_type="CAUSAL_LM",
+                bias="none",
+            )
 
     data_cfg = cfg["data"]
     train_split = str(data_cfg.get("train_split") or data_cfg.get("split") or "train")
@@ -177,6 +183,13 @@ def train_from_config(
         or "mathy-grpo"
     )
     os.environ.setdefault("TRACKIO_PROJECT", project)
+    os.environ.setdefault(
+        "TRACKIO_PLOT_ORDER",
+        "eval_rewards/*,eval_accuracy/*,eval_format/*,eval_completions/*,eval_system/*,"
+        "lm_eval/*,"
+        "train_rewards/*,train_accuracy/*,train_format/*,train_completions/*,"
+        "train_optimization/*,train_system/*",
+    )
 
     grpo_kwargs: dict = {
         "output_dir": str(out),
@@ -298,11 +311,19 @@ def train_from_config(
         )
 
     metrics: dict[str, float] = {}
+    trackio_cbs = install_grouped_trackio_callback(trainer)
+
+    def _ensure_trackio_open() -> None:
+        for cb in trackio_cbs:
+            if not getattr(cb, "_initialized", True):
+                cb.setup(trainer.args, trainer.state, trainer.model)
+
     try:
         train_out = trainer.train()
         if train_out and getattr(train_out, "metrics", None):
             metrics.update({k: float(v) for k, v in train_out.metrics.items() if isinstance(v, (int, float))})
         if eval_ds is not None:
+            _ensure_trackio_open()
             ev = trainer.evaluate()
             metrics.update({k: float(v) for k, v in ev.items() if isinstance(v, (int, float))})
         if save_model:
@@ -310,9 +331,7 @@ def train_from_config(
             logger.info("saved → %s", out / "final")
 
         do_passk = (
-            run_final_passk
-            if run_final_passk is not None
-            else bool(cfg.get("passk_after_train", True))
+            run_final_passk if run_final_passk is not None else bool(cfg.get("passk_after_train", True))
         )
         if do_passk and save_model:
             from eval.passk import evaluate_passk
@@ -323,24 +342,43 @@ def train_from_config(
             summary = evaluate_passk(
                 model_name_or_path=str(out / "final"),
                 k=k,
-                max_new_tokens=int(pk.get("max_new_tokens", g["max_completion_length"])),
-                temperature=float(pk.get("temperature", 0.7)),
-                top_p=float(pk.get("top_p", 0.96)),
+                max_new_tokens=int(g.get("max_completion_length", pk.get("max_new_tokens", 512))),
+                temperature=float(g.get("temperature", pk.get("temperature", 0.7))),
+                top_p=float(g.get("top_p", pk.get("top_p", 0.95))),
                 max_problems=pk.get("max_problems"),
                 eval_config=eval_cfg_path,
                 output_path=out / "lm_eval_passk",
             )
+            metrics["pass@1"] = float(summary.get("pass@1") or 0.0)
             metrics["pass@k"] = float(summary.get("pass@k") or 0.0)
             metrics["pass^k"] = float(summary.get("pass^k") or 0.0)
+            _ensure_trackio_open()
+            was_log_comp = getattr(trainer, "log_completions", False)
+            trainer.log_completions = False
+            try:
+                trainer.log(
+                    {
+                        "lm_eval/pass@1": metrics["pass@1"],
+                        "lm_eval/pass@k": metrics["pass@k"],
+                        "lm_eval/pass^k": metrics["pass^k"],
+                        "lm_eval/correct_rate": float(summary.get("correct_rate") or 0.0),
+                    }
+                )
+            finally:
+                trainer.log_completions = was_log_comp
             (out / "final_passk.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
             logger.info(
-                "final lm-eval pass@%d=%.4f pass^%d=%.4f",
+                "final lm-eval pass@1=%.4f pass@%d=%.4f pass^%d=%.4f",
+                metrics["pass@1"],
                 k,
                 metrics["pass@k"],
                 k,
                 metrics["pass^k"],
             )
     finally:
+        for cb in trackio_cbs:
+            if getattr(cb, "_initialized", False):
+                cb.on_train_end(trainer.args, trainer.state, trainer.model)
         if use_prefetch and isinstance(rollout_func, PrefetchRolloutFunc):
             rollout_func.shutdown()
 

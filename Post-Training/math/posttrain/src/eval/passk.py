@@ -84,14 +84,14 @@ def run_passk_lm_eval(
     pk = eval_cfg.get("passk") or {}
     k = int(pk.get("k", 4))
     temperature = float(pk.get("temperature", 0.7))
-    top_p = float(pk.get("top_p", 0.96))
+    top_p = float(pk.get("top_p", 0.95))
     max_gen_toks = int(pk.get("max_new_tokens") or eval_cfg.get("max_gen_toks") or 512)
     if limit is None and pk.get("max_problems") is not None:
         limit = int(pk["max_problems"])
 
     task_name = f"gsm8k_passk_k{k}"
     base_task = CUSTOM_TASKS_DIR / "gsm8k_passk.yaml"
-    _patch_task_repeats(
+    runtime_yaml = _patch_task_repeats(
         base_task,
         task_name=task_name,
         k=k,
@@ -99,67 +99,69 @@ def run_passk_lm_eval(
         top_p=top_p,
         max_gen_toks=max_gen_toks,
     )
-
-    device = eval_cfg.get("device") or pick_device()
-    dtype = eval_cfg.get("dtype") or pick_dtype()
-    batch_size = eval_cfg.get("batch_size", 8)
-    model_name, peft_path = resolve_model_name(model)
-    model_args = f"pretrained={model_name},dtype={dtype},trust_remote_code=True"
-    if peft_path:
-        model_args += f",peft={peft_path}"
-
     try:
-        for pkg in ("punkt", "punkt_tab"):
-            try:
-                nltk.data.find(f"tokenizers/{pkg}")
-            except LookupError:
-                nltk.download(pkg, quiet=True)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("nltk optional: %s", exc)
+        device = eval_cfg.get("device") or pick_device()
+        dtype = eval_cfg.get("dtype") or pick_dtype()
+        batch_size = eval_cfg.get("batch_size", 8)
+        model_name, peft_path = resolve_model_name(model)
+        model_args = f"pretrained={model_name},dtype={dtype},trust_remote_code=True"
+        if peft_path:
+            model_args += f",peft={peft_path}"
 
-    _hflm_init = HFLM.__init__
+        try:
+            for pkg in ("punkt", "punkt_tab"):
+                try:
+                    nltk.data.find(f"tokenizers/{pkg}")
+                except LookupError:
+                    nltk.download(pkg, quiet=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("nltk optional: %s", exc)
 
-    def _hflm_init_cap(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-        _hflm_init(self, *args, **kwargs)
-        gc = getattr(self.model, "generation_config", None)
-        if gc is not None and getattr(gc, "max_new_tokens", None) is not None:
-            gc.max_new_tokens = None
+        _hflm_init = HFLM.__init__
 
-    HFLM.__init__ = _hflm_init_cap  # type: ignore[method-assign]
+        def _hflm_init_cap(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            _hflm_init(self, *args, **kwargs)
+            gc = getattr(self.model, "generation_config", None)
+            if gc is not None and getattr(gc, "max_new_tokens", None) is not None:
+                gc.max_new_tokens = None
 
-    output_path.mkdir(parents=True, exist_ok=True)
-    tracker = EvaluationTracker(output_path=str(output_path))
-    task_manager = TaskManager(include_path=str(CUSTOM_TASKS_DIR))
-    gen_kwargs = (
-        f"max_gen_toks={max_gen_toks},do_sample=True,"
-        f"temperature={temperature},top_p={top_p}"
-    )
-    logger.info(
-        "lm-eval passk model=%s task=%s k=%d temp=%s top_p=%s limit=%s",
-        model_args,
-        task_name,
-        k,
-        temperature,
-        top_p,
-        limit,
-    )
-    results = simple_evaluate(
-        model="hf",
-        model_args=model_args,
-        tasks=[task_name],
-        device=device,
-        batch_size=int(batch_size) if batch_size is not None else "auto",
-        limit=limit,
-        apply_chat_template=bool(eval_cfg.get("apply_chat_template", True)),
-        fewshot_as_multiturn=bool(eval_cfg.get("apply_chat_template", True)),
-        system_instruction=GSM8K_SYSTEM_PROMPT,
-        gen_kwargs=gen_kwargs,
-        log_samples=bool(eval_cfg.get("log_samples", False) or pk.get("log_samples", False)),
-        evaluation_tracker=tracker,
-        task_manager=task_manager,
-        confirm_run_unsafe_code=True,
-        num_fewshot=int(pk.get("num_fewshot", 0)),
-    )
+        HFLM.__init__ = _hflm_init_cap  # type: ignore[method-assign]
+
+        output_path.mkdir(parents=True, exist_ok=True)
+        tracker = EvaluationTracker(output_path=str(output_path))
+        task_manager = TaskManager(include_path=str(CUSTOM_TASKS_DIR))
+        gen_kwargs = (
+            f"max_gen_toks={max_gen_toks},do_sample=True,"
+            f"temperature={temperature},top_p={top_p}"
+        )
+        logger.info(
+            "lm-eval passk model=%s task=%s k=%d temp=%s top_p=%s limit=%s",
+            model_args,
+            task_name,
+            k,
+            temperature,
+            top_p,
+            limit,
+        )
+        results = simple_evaluate(
+            model="hf",
+            model_args=model_args,
+            tasks=[task_name],
+            device=device,
+            batch_size=int(batch_size) if batch_size is not None else "auto",
+            limit=limit,
+            apply_chat_template=bool(eval_cfg.get("apply_chat_template", True)),
+            fewshot_as_multiturn=bool(eval_cfg.get("apply_chat_template", True)),
+            system_instruction=GSM8K_SYSTEM_PROMPT,
+            gen_kwargs=gen_kwargs,
+            log_samples=bool(eval_cfg.get("log_samples", False) or pk.get("log_samples", False)),
+            evaluation_tracker=tracker,
+            task_manager=task_manager,
+            confirm_run_unsafe_code=True,
+            num_fewshot=int(pk.get("num_fewshot", 0)),
+        )
+    finally:
+        runtime_yaml.unlink(missing_ok=True)
 
     # Pull metrics (filter key is "passk")
     task_results = (results or {}).get("results") or {}
@@ -173,7 +175,7 @@ def run_passk_lm_eval(
                 continue
             # strip filter suffix ",passk"
             short = key.split(",")[0]
-            if short in {"pass@k", "pass^k", "correct_rate"}:
+            if short in {"pass@1", "pass@k", "pass^k", "correct_rate"}:
                 metrics[short] = float(val)
         metrics["task"] = tname  # type: ignore[assignment]
 
@@ -186,6 +188,7 @@ def run_passk_lm_eval(
         "top_p": top_p,
         "max_gen_toks": max_gen_toks,
         "limit": limit,
+        "pass@1": metrics.get("pass@1"),
         "pass@k": metrics.get("pass@k"),
         "pass^k": metrics.get("pass^k"),
         "correct_rate": metrics.get("correct_rate"),
@@ -204,7 +207,7 @@ def evaluate_passk(
     n_samples: int | None = None,
     max_new_tokens: int = 512,
     temperature: float = 0.7,
-    top_p: float = 0.96,
+    top_p: float = 0.95,
     max_problems: int | None = None,
     seed: int = 42,
     eval_config: str | Path | None = None,
@@ -267,7 +270,8 @@ def main() -> None:
     summary_path = out / "passk_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, default=str) + "\n")
     logger.info(
-        "lm-eval pass@%s=%.4f  pass^%s=%.4f  → %s",
+        "lm-eval pass@1=%.4f  pass@%s=%.4f  pass^%s=%.4f  → %s",
+        float(summary.get("pass@1") or 0.0),
         pk.get("k", 4),
         float(summary.get("pass@k") or 0.0),
         pk.get("k", 4),

@@ -193,9 +193,10 @@ class WeightSyncCallback(TrainerCallback):
         if hasattr(unwrapped, "module"):
             unwrapped = unwrapped.module
         logger.info("weight sync at step %d → %s", state.global_step, self.local_dir)
+        if self.prefetch is not None and hasattr(self.prefetch, "begin_sync"):
+            self.prefetch.begin_sync()
         unwrapped.save_pretrained(self.local_dir)
         sync_workers(self.local_dir, self.cfg)
-        # Stale policy on workers → drop in-flight next-batch rollouts and resubmit.
         if self.prefetch is not None and hasattr(self.prefetch, "invalidate"):
             self.prefetch.invalidate(self.trainer)
         return control

@@ -11,7 +11,113 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import torch
+from transformers import GenerationConfig
+
 logger = logging.getLogger(__name__)
+
+# Map flat TRL / custom metric tails into Trackio <mode>/<section>/<metric> subsections.
+_METRIC_TAIL_MAP: dict[str, str] = {
+    "reward": "rewards/total_mean",
+    "reward_std": "rewards/total_std",
+    "frac_reward_zero_std": "rewards/frac_zero_std",
+    "rewards/answer_reward/mean": "rewards/answer_mean",
+    "rewards/answer_reward/std": "rewards/answer_std",
+    "rewards/format_reward/mean": "rewards/format_mean",
+    "rewards/format_reward/std": "rewards/format_std",
+    "pass@1": "accuracy/pass@1",
+    "answer/strict_tag": "accuracy/strict_tag",
+    "loss": "optimization/loss",
+    "grad_norm": "optimization/grad_norm",
+    "learning_rate": "optimization/learning_rate",
+    "kl": "optimization/kl",
+    "entropy": "optimization/entropy",
+    "epoch": "optimization/epoch",
+    "global_step": "optimization/global_step",
+    "num_tokens": "system/num_tokens",
+    "train_tokens_per_second": "system/train_tokens_per_second",
+    "elapsed_sec": "system/elapsed_sec",
+    "runtime": "system/runtime",
+    "samples_per_second": "system/samples_per_second",
+    "steps_per_second": "system/steps_per_second",
+    "step_time": "system/step_time",
+    "prefetch_wait_s": "system/prefetch_wait_s",
+}
+_KNOWN_SUBSECTIONS = ("rewards/", "accuracy/", "format/", "completions/", "optimization/", "system/")
+
+
+def group_trackio_metrics(rewritten: dict[str, Any]) -> dict[str, Any]:
+    """Organize Trackio metrics into W&B-style top-level ``<mode>_<section>/<metric>`` groups.
+
+    Trackio (and W&B) turn the first prefix before ``/`` into a top-level section
+    panel (e.g. ``eval_rewards``, ``eval_accuracy``, ``eval_format``, ``eval_completions``,
+    ``train_rewards``, ``train_optimization``, ``lm_eval``).
+    """
+    grouped: dict[str, Any] = {}
+    for key, val in rewritten.items():
+        if key.startswith("train/lm_eval/"):
+            grouped[key[len("train/") :]] = val
+            continue
+        if key.startswith("lm_eval/"):
+            grouped[key] = val
+            continue
+
+        mode, sep, tail = key.partition("/")
+        if not sep or mode not in ("train", "eval", "test"):
+            grouped[key] = val
+            continue
+
+        if tail in _METRIC_TAIL_MAP:
+            mapped_tail = _METRIC_TAIL_MAP[tail]
+        elif tail.startswith("clip_ratio/"):
+            mapped_tail = f"optimization/{tail}"
+        elif tail.startswith(_KNOWN_SUBSECTIONS):
+            mapped_tail = tail
+        elif "/" not in tail:
+            mapped_tail = f"other/{tail}"
+        else:
+            mapped_tail = tail
+
+        section, _, metric_name = mapped_tail.partition("/")
+        grouped[f"{mode}_{section}/{metric_name}"] = val
+    return grouped
+
+
+def install_grouped_trackio_callback(trainer: Any) -> list[Any]:
+    """Replace ``TrackioCallback`` on ``trainer`` with a grouped-subsection variant."""
+    try:
+        from transformers.integrations import TrackioCallback
+        from transformers.integrations.integration_utils import rewrite_logs
+    except Exception:  # noqa: BLE001
+        return []
+
+    class _GroupedTrackioCallback(TrackioCallback):
+        def on_log(self, args, state, control, model=None, logs=None, **kwargs):
+            single_value_scalars = [
+                "train_runtime",
+                "train_samples_per_second",
+                "train_steps_per_second",
+                "train_loss",
+                "total_flos",
+            ]
+            if not self._initialized:
+                self.setup(args, state, model)
+            if state.is_world_process_zero and logs:
+                non_scalar_logs = {k: v for k, v in logs.items() if k not in single_value_scalars}
+                rewritten = rewrite_logs(non_scalar_logs)
+                grouped = group_trackio_metrics({**rewritten, "train/global_step": state.global_step})
+                self._trackio.log(grouped)
+
+    callbacks = trainer.callback_handler.callbacks
+    installed: list[Any] = []
+    for idx, cb in enumerate(list(callbacks)):
+        if isinstance(cb, TrackioCallback) and not isinstance(cb, _GroupedTrackioCallback):
+            grouped_cb = _GroupedTrackioCallback()
+            callbacks[idx] = grouped_cb
+            installed.append(grouped_cb)
+        elif isinstance(cb, _GroupedTrackioCallback):
+            installed.append(cb)
+    return installed
 
 
 def _as_text(messages_or_str: Any) -> str:
@@ -80,11 +186,95 @@ class TrackioRolloutLoggingMixin:
     trackio_traces: bool = True
     trackio_max_traces_per_log: int = 0  # 0 = no cap (log every row in this batch)
 
+    def _generate(self, prompts: list[Any]):
+        is_eval_local = (not self.model.training) and (getattr(self, "rollout_func", None) is None)
+        orig_gen_cfg = getattr(self, "generation_config", None)
+        orig_gen_kw = getattr(self, "generation_kwargs", None)
+        if is_eval_local and orig_gen_cfg is not None:
+            tok = getattr(self, "_tokenizer", None) or getattr(self, "processing_class", None)
+            eval_kw: dict[str, Any] = {
+                "max_new_tokens": int(self.max_completion_length),
+                "do_sample": False,
+                "pad_token_id": getattr(tok, "pad_token_id", None),
+                "bos_token_id": getattr(tok, "bos_token_id", None),
+                "eos_token_id": getattr(self, "eos_token_ids", None),
+                "temperature": None,
+                "top_p": None,
+                "top_k": None,
+                "min_p": None,
+                "cache_implementation": getattr(self.args, "cache_implementation", None),
+            }
+            self.generation_kwargs = eval_kw
+            self.generation_config = GenerationConfig(
+                max_new_tokens=int(self.max_completion_length),
+                do_sample=False,
+                pad_token_id=eval_kw["pad_token_id"],
+                bos_token_id=eval_kw["bos_token_id"],
+                eos_token_id=eval_kw["eos_token_id"],
+                cache_implementation=eval_kw["cache_implementation"],
+                disable_compile=True,
+            )
+        try:
+            out = super()._generate(prompts)  # type: ignore[misc]
+        finally:
+            if is_eval_local and orig_gen_cfg is not None:
+                self.generation_config = orig_gen_cfg
+                self.generation_kwargs = orig_gen_kw
+
+        completion_ids = out[1]
+        tool_mask = out[2]
+        extra_fields = out[5] if len(out) > 5 and isinstance(out[5], dict) else None
+        finish_reasons = extra_fields.pop("finish_reason", None) if extra_fields is not None else None
+        max_len = int(getattr(self, "max_completion_length", 0) or 0)
+        if completion_ids:
+            mode = "train" if self.model.training else "eval"
+            if tool_mask is not None:
+                lens = [int(sum(m)) for m in tool_mask]
+            else:
+                lens = [len(ids) for ids in completion_ids]
+
+            eos_ids: set[int] = set(int(x) for x in (getattr(self, "eos_token_ids", None) or []))
+            tok = getattr(self, "_tokenizer", None) or getattr(self, "processing_class", None)
+            tok_eos = getattr(tok, "eos_token_id", None)
+            if isinstance(tok_eos, int):
+                eos_ids.add(tok_eos)
+            elif isinstance(tok_eos, (list, tuple, set)):
+                eos_ids.update(int(x) for x in tok_eos)
+
+            eos_flags: list[float] = []
+            hit_flags: list[float] = []
+            for i, (ids, ln) in enumerate(zip(completion_ids, lens, strict=True)):
+                fr = finish_reasons[i] if finish_reasons and i < len(finish_reasons) else None
+                # Check EOS first; only if EOS was not hit do we flag max_completion_length truncation.
+                eos_hit = (bool(ids) and int(ids[-1]) in eos_ids) or (fr == "stop")
+                len_hit = (not eos_hit) and ((max_len > 0 and ln >= max_len) or (fr == "length"))
+                eos_flags.append(1.0 if eos_hit else 0.0)
+                hit_flags.append(1.0 if len_hit else 0.0)
+
+            eos_tensor = torch.tensor(eos_flags, device=self.accelerator.device)
+            hit_tensor = torch.tensor(hit_flags, device=self.accelerator.device)
+            agg_eos = self.accelerator.gather(eos_tensor)
+            agg_hits = self.accelerator.gather(hit_tensor)
+            self._metrics[mode]["completions/eos_hit_rate"].append(agg_eos.float().mean().item())
+            self._metrics[mode]["completions/length_hit_rate"].append(agg_hits.float().mean().item())
+            if getattr(self, "log_completions", False) and hasattr(self, "_log_completion_extra"):
+                self._log_completion_extra("completion_tokens", lens)
+                self._log_completion_extra("eos_hit", [int(x) for x in eos_flags])
+                self._log_completion_extra("length_hit", [int(x) for x in hit_flags])
+        return out
+
     def log(self, logs: dict[str, float], start_time: float | None = None) -> None:
         mode = "train" if self.model.training else "eval"
-        super().log(logs, start_time)  # type: ignore[misc]
+        want_completions = bool(getattr(self, "log_completions", False))
+        # Suppress TRL's raw completions table (logs list[dict] -> [object Object] in Trackio);
+        # we log a flattened, readable completions table below.
+        self.log_completions = False
+        try:
+            super().log(logs, start_time)  # type: ignore[misc]
+        finally:
+            self.log_completions = want_completions
 
-        if not bool(getattr(self, "log_completions", False)):
+        if not want_completions:
             return
         if not getattr(self, "accelerator", None) or not self.accelerator.is_main_process:
             return
@@ -111,12 +301,17 @@ class TrackioRolloutLoggingMixin:
                 "mode": mode,
                 "prompt": _as_text(_strip(prompts[i])),
                 "completion": _as_text(_strip(completions[i])),
-                "advantage": advantages[i] if i < len(advantages) else None,
             }
+            for key in ("extracted", "gold"):
+                if key in extra_cols:
+                    vals = extra_cols[key]
+                    row[key] = vals[i] if i < len(vals) else None
             for name, vals in reward_cols.items():
-                row[f"reward/{name}"] = vals[i] if i < len(vals) else None
-            for name, vals in extra_cols.items():
-                row[name] = vals[i] if i < len(vals) else None
+                if "format" not in name:
+                    row[f"reward/{name}"] = vals[i] if i < len(vals) else None
+            for name, vals in reward_cols.items():
+                if "format" in name:
+                    row[f"reward/{name}"] = vals[i] if i < len(vals) else None
             ans = row.get("reward/answer_reward")
             fmt = row.get("reward/format_reward")
             if ans is not None or fmt is not None:
@@ -126,15 +321,16 @@ class TrackioRolloutLoggingMixin:
                     row["reward_total"] = a + f
                 except (TypeError, ValueError):
                     row["reward_total"] = None
+            row["advantage"] = advantages[i] if i < len(advantages) else None
+            for name, vals in extra_cols.items():
+                if name not in ("extracted", "gold"):
+                    row[name] = vals[i] if i < len(vals) else None
             rows.append(row)
 
-        # TRL already logged train as ``completions``; add a clear eval table key.
         if mode == "eval":
             self._log_rollout_table("eval_completions", rows, step, report_to)
-            # Also refresh a readable train-style key for dashboards that filter by name.
             self._log_rollout_table("completions_eval", rows, step, report_to)
         else:
-            # Enriched re-log (includes gold/extracted columns from log_extra).
             self._log_rollout_table("completions", rows, step, report_to)
 
         if getattr(self, "trackio_traces", True) and "trackio" in report_to:

@@ -10,7 +10,7 @@ alwaysApply: true
 
 # Preferred launch style (locked)
 
-After current Gemma/SmolLM/LoRA arms finish: **remove orchestration junk** (`queue_ft_kshot_optuna.sh`, chain/waiter sprawl, old monitors — keep only what still earns its keep). Steady-state launches are:
+Steady-state launches (no queue/sync/waiter scripts):
 
 1. Write/edit YAML under `configs/` (or a handoff YAML derived from it)
 2. `./run.sh sweep` or `./run.sh sft` inside `tmux`

@@ -1,8 +1,6 @@
 """HTTP rollouts against vllm-metal OpenAI /v1/completions (multi-worker fan-out).
 
-Supports overlapping generation: once the current step's rollouts return, a
-background prefetch starts the *next* generation batch so vLLM workers stay busy
-while the trainer runs loss / backward on the current buffer.
+Optional prefetch overlaps the next HTTP generation batch with trainer compute.
 """
 
 from __future__ import annotations
@@ -28,40 +26,39 @@ def _render_prompt(prompt: Any, tokenizer: Any) -> str:
     raise TypeError(f"Unsupported prompt type: {type(prompt)!r}")
 
 
-def _sampled_logprobs(choice: dict[str, Any]) -> list[float]:
-    """Extract per-token logprob of the sampled token from an OpenAI-style choice."""
+def _completion_ids_and_logprobs(
+    choice: dict[str, Any],
+    tokenizer: Any,
+) -> tuple[list[int], list[float]]:
+    """Sampled completion ids + one logprob per vLLM completion token."""
     lp = choice.get("logprobs") or {}
     token_lps = lp.get("token_logprobs")
-    if token_lps is not None:
-        return [float(x) if x is not None else 0.0 for x in token_lps]
-    content = lp.get("content") or []
-    out: list[float] = []
-    for step in content:
-        if isinstance(step, dict) and "logprob" in step:
-            out.append(float(step["logprob"]))
-    return out
-
-
-def _completion_token_ids(choice: dict[str, Any], tokenizer: Any, text: str) -> list[int]:
-    if choice.get("token_ids") is not None:
-        return [int(t) for t in choice["token_ids"]]
-    lp = choice.get("logprobs") or {}
     tokens = lp.get("tokens")
-    if tokens:
-        ids: list[int] = []
-        for tok in tokens:
-            if isinstance(tok, str) and tok.startswith("token_id:"):
-                ids.append(int(tok.split(":", 1)[1]))
-                continue
-            enc = tokenizer.encode(tok, add_special_tokens=False)
-            ids.extend(enc)
-        if ids:
-            return ids
-    return tokenizer.encode(text, add_special_tokens=False)
+    if not isinstance(token_lps, list) or not isinstance(tokens, list):
+        raise ValueError(f"completion missing token_logprobs/tokens: keys={list(lp.keys())}")
+    if len(token_lps) != len(tokens):
+        raise ValueError(f"logprobs length mismatch: {len(token_lps)} vs {len(tokens)} tokens")
+
+    cids: list[int] = []
+    for tok in tokens:
+        if isinstance(tok, str) and tok.startswith("token_id:"):
+            cids.append(int(tok.split(":", 1)[1]))
+            continue
+        cids.extend(tokenizer.encode(str(tok), add_special_tokens=False))
+
+    if len(cids) != len(token_lps):
+        raise ValueError(
+            f"token id expansion length {len(cids)} != logprobs {len(token_lps)} "
+            "(vLLM piece tokens must map 1:1 to logprob steps)"
+        )
+    lps = [float(x) if x is not None else 0.0 for x in token_lps]
+    return cids, lps
 
 
 def _post_completion(url: str, path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
     resp = requests.post(f"{url.rstrip('/')}{path}", json=payload, timeout=timeout_s)
+    if not resp.ok:
+        logger.error("worker %s%s failed %s: %s", url, path, resp.status_code, resp.text[:300])
     resp.raise_for_status()
     return resp.json()
 
@@ -84,19 +81,18 @@ def generate_rollouts(
     lora_name: str,
     max_tokens: int,
     temperature: float,
-    top_p: float,
+    top_p: float | None,
     logprobs: int,
     completion_path: str,
     request_timeout_s: float,
     max_workers: int,
     tokenizer: Any | None = None,
 ) -> dict[str, Any]:
-    """TRL ``rollout_func`` body: fan out HTTP completions to vLLM workers.
+    """TRL ``rollout_func``: fan-out HTTP completions to vLLM workers.
 
-    ``prompts`` is already expanded by TRL RepeatSampler (one row per generation).
-
-    Returns:
-        Dict with ``prompt_ids``, ``completion_ids``, ``logprobs`` (lists, len = len(prompts)).
+    Prompts are tokenized on the trainer (``processing_class``) and sent as
+    token-id lists so the same ids are used for MPS policy forward. vLLM returns
+    one ``token_logprobs`` entry per **generated** token (completion only).
     """
     tok = tokenizer if tokenizer is not None else trainer.processing_class
     t0 = time.perf_counter()
@@ -105,46 +101,43 @@ def generate_rollouts(
     t_render = time.perf_counter() - t0
 
     url_cycle = itertools.cycle(worker_urls)
-    jobs = [(idx, text, next(url_cycle)) for idx, text in enumerate(rendered)]
-    results: dict[int, tuple[list[int], list[float]]] = {}
+    jobs = [(idx, pids, next(url_cycle)) for idx, pids in enumerate(prompt_ids)]
+    results: dict[int, tuple[list[int], list[float], str | None]] = {}
     http_latencies: list[float] = []
 
-    def _one(job: tuple[int, str, str]) -> tuple[int, list[int], list[float], float]:
-        idx, text, url = job
-        payload = {
+    def _one(job: tuple[int, list[int], str]) -> tuple[int, list[int], list[float], str | None, float]:
+        idx, pids, url = job
+        payload: dict[str, Any] = {
             "model": lora_name,
-            "prompt": text,
+            "prompt": pids,
             "max_tokens": max_tokens,
             "temperature": temperature,
-            "top_p": top_p,
             "n": 1,
             "logprobs": logprobs,
             "return_tokens_as_token_ids": True,
         }
+        if top_p is not None:
+            payload["top_p"] = top_p
         t_http0 = time.perf_counter()
         data = _post_completion(url, completion_path, payload, request_timeout_s)
         http_s = time.perf_counter() - t_http0
         choice = data["choices"][0]
-        text_out = choice.get("text") or ""
-        cids = _completion_token_ids(choice, tok, text_out)
-        lps = _sampled_logprobs(choice)
-        if len(lps) < len(cids):
-            lps = lps + [0.0] * (len(cids) - len(lps))
-        elif len(lps) > len(cids):
-            lps = lps[: len(cids)]
-        return idx, cids, lps, http_s
+        cids, lps = _completion_ids_and_logprobs(choice, tok)
+        finish_reason = choice.get("finish_reason")
+        return idx, cids, lps, finish_reason, http_s
 
     t_http_wall0 = time.perf_counter()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futs = [pool.submit(_one, job) for job in jobs]
         for fut in as_completed(futs):
-            idx, cids, lps, http_s = fut.result()
-            results[idx] = (cids, lps)
+            idx, cids, lps, finish_reason, http_s = fut.result()
+            results[idx] = (cids, lps, finish_reason)
             http_latencies.append(http_s)
     t_http_wall = time.perf_counter() - t_http_wall0
 
     out_completion_ids = [results[i][0] for i in range(len(prompts))]
     out_logprobs = [results[i][1] for i in range(len(prompts))]
+    out_finish_reasons = [results[i][2] for i in range(len(prompts))]
     n_tok = sum(len(c) for c in out_completion_ids)
     wall = time.perf_counter() - t0
     http_sorted = sorted(http_latencies) if http_latencies else [0.0]
@@ -167,23 +160,26 @@ def generate_rollouts(
         "prompt_ids": prompt_ids,
         "completion_ids": out_completion_ids,
         "logprobs": out_logprobs,
+        "finish_reason": out_finish_reasons,
     }
 
 
 class PrefetchRolloutFunc:
-    """TRL rollout_func that overlaps next-batch HTTP gen with trainer compute.
+    """Overlaps next-batch HTTP gen with trainer loss/backward."""
 
-    Flow:
-      1. Lookahead dataloader peeks the next generation batch → ``set_next_batch``.
-      2. Current ``__call__`` returns (prefetch hit or sync gen).
-      3. Immediately submits HTTP gen for the peeked next batch on a background
-         thread so workers stay busy during loss/backward.
-      4. ``invalidate()`` on LoRA weight sync drops in-flight results (stale policy)
-         and resubmits the same next prompts against the new adapter.
-    """
-
-    def __init__(self, gen_kwargs: dict[str, Any], *, enabled: bool = True):
+    def __init__(
+        self,
+        gen_kwargs: dict[str, Any],
+        *,
+        eval_gen_kwargs: dict[str, Any] | None = None,
+        enabled: bool = True,
+    ):
         self._gen_kwargs = gen_kwargs
+        self._eval_gen_kwargs = (
+            eval_gen_kwargs
+            if eval_gen_kwargs is not None
+            else dict(gen_kwargs, temperature=0.0, top_p=None)
+        )
         self.enabled = enabled
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="grpo-prefetch")
         self._epoch = 0
@@ -195,27 +191,36 @@ class PrefetchRolloutFunc:
         self._future_epoch: int = -1
 
     def set_next_batch(self, batch: list[dict[str, Any]]) -> None:
-        """Store prompts for the next generation cycle (does not start HTTP yet)."""
         if not self.enabled:
             return
         prompts = [ex["prompt"] for ex in batch]
         self._next_prompts = copy.deepcopy(prompts)
         self._next_key = _prompts_key(prompts)
-        logger.debug("rollouts prefetch: armed next batch (%d prompts)", len(prompts))
 
-    def invalidate(self, trainer: Any | None = None) -> None:
-        """Drop in-flight prefetch after weight sync; optionally resubmit with new weights."""
+    def begin_sync(self) -> None:
+        """Drain any in-flight prefetch before workers unload/reload LoRA adapters."""
         if not self.enabled:
             return
         self._epoch += 1
-        if self._future is not None and self._future_prompts is not None:
-            self._next_prompts = self._future_prompts
-            self._next_key = self._future_key
-            logger.info("rollouts prefetch: invalidated in-flight; will resubmit after sync")
+        fut = self._future
+        if fut is not None:
+            if self._future_prompts is not None:
+                self._next_prompts = self._future_prompts
+                self._next_key = self._future_key
+            logger.info("rollouts prefetch: draining in-flight batch before weight sync")
+            try:
+                fut.result()
+            except Exception:  # noqa: BLE001 — stale policy anyway; will resubmit after sync
+                pass
         self._future = None
         self._future_key = None
         self._future_prompts = None
         self._future_epoch = -1
+
+    def invalidate(self, trainer: Any | None = None) -> None:
+        if not self.enabled:
+            return
+        self.begin_sync()
         if trainer is not None:
             self._maybe_submit_prefetch(trainer)
 
@@ -245,7 +250,7 @@ class PrefetchRolloutFunc:
             self._future_key = None
             self._future_prompts = None
             self._future_epoch = -1
-        elif self._future is not None and self._future_key != key:
+        elif is_train and self._future is not None and self._future_key != key:
             logger.info("rollouts prefetch miss (prompt mismatch); abandoning in-flight")
             self._future = None
             self._future_key = None
@@ -253,7 +258,8 @@ class PrefetchRolloutFunc:
             self._future_epoch = -1
 
         if out is None:
-            out = generate_rollouts(prompts, trainer, **self._gen_kwargs)
+            kw = self._gen_kwargs if is_train else self._eval_gen_kwargs
+            out = generate_rollouts(prompts, trainer, **kw)
 
         if self.enabled and is_train:
             self._maybe_submit_prefetch(trainer)
@@ -277,17 +283,11 @@ class PrefetchRolloutFunc:
         self._future_prompts = prompts
         self._future_epoch = epoch
         self._future = self._pool.submit(_job)
-        logger.info("rollouts prefetch submitted (%d prompts) — workers overlap with compute", len(prompts))
+        logger.info("rollouts prefetch submitted (%d prompts)", len(prompts))
 
 
 class LookaheadTrainLoader:
-    """Wrap a GRPO train dataloader so the next generation batch is visible early.
-
-    RepeatSampler repeats each unique generation batch ``generate_every`` times.
-    Keeping a deque of that depth means ``buf[-1]`` at the start of a cycle is the
-    first batch of the *next* unique prompt set — without consuming past the
-    trainer's iterator.
-    """
+    """Peek the next GRPO generation batch for prefetch (RepeatSampler depth)."""
 
     def __init__(
         self,
@@ -298,7 +298,6 @@ class LookaheadTrainLoader:
         self.loader = loader
         self.generate_every = max(1, int(generate_every))
         self.on_next_generation_batch = on_next_generation_batch
-        # Proxy attrs HF Trainer may read.
         for attr in ("dataset", "batch_size", "sampler", "batch_sampler", "num_workers", "collate_fn"):
             if hasattr(loader, attr):
                 setattr(self, attr, getattr(loader, attr))
@@ -335,11 +334,6 @@ class LookaheadTrainLoader:
 
 
 def make_rollout_func(cfg: dict[str, Any]) -> PrefetchRolloutFunc | Callable[..., dict[str, Any]]:
-    """Build a TRL-compatible ``rollout_func`` from ``workers`` + ``rollouts`` + ``grpo`` config.
-
-    Returns:
-        ``PrefetchRolloutFunc`` if ``rollouts.prefetch`` is true, else a plain sync callable.
-    """
     urls = [w["url"] for w in cfg["workers"]]
     roll = cfg.get("rollouts") or {}
     grpo = cfg["grpo"]
@@ -349,17 +343,25 @@ def make_rollout_func(cfg: dict[str, Any]) -> PrefetchRolloutFunc | Callable[...
         lora_name=lora_name,
         max_tokens=int(grpo["max_completion_length"]),
         temperature=float(grpo.get("temperature", 0.7)),
-        top_p=float(grpo.get("top_p", 0.96)),
+        top_p=float(grpo.get("top_p", 0.95)),
         logprobs=int(roll.get("logprobs", 1)),
         completion_path=str(roll.get("completion_path", "/v1/completions")),
         request_timeout_s=float(roll.get("request_timeout_s", 120)),
         max_workers=int(roll.get("max_workers", 8)),
     )
-    prefetch = bool(roll.get("prefetch", True))
-    if prefetch:
-        return PrefetchRolloutFunc(gen_kwargs, enabled=True)
+    raw_eval_top_p = grpo.get("eval_top_p", None)
+    eval_gen_kwargs = dict(
+        gen_kwargs,
+        max_tokens=int(grpo.get("eval_max_completion_length") or grpo["max_completion_length"]),
+        temperature=float(grpo.get("eval_temperature", 0.0)),
+        top_p=float(raw_eval_top_p) if raw_eval_top_p is not None else None,
+    )
+    if bool(roll.get("prefetch", True)):
+        return PrefetchRolloutFunc(gen_kwargs, eval_gen_kwargs=eval_gen_kwargs, enabled=True)
 
     def rollout_func(prompts: list[Any], trainer: Any) -> dict[str, Any]:
-        return generate_rollouts(prompts, trainer, **gen_kwargs)
+        is_train = bool(getattr(trainer.model, "training", True))
+        kw = gen_kwargs if is_train else eval_gen_kwargs
+        return generate_rollouts(prompts, trainer, **kw)
 
     return rollout_func

@@ -54,41 +54,4 @@ fi
 
 echo "SFT seed=${SEED}  config=${CONFIG_PATH}" >&2
 
-# Handoff must NOT depend on tmux session death or deleted notify paths.
-# AFTER_SFT=1 (or after_sft: true in YAML) runs Hub upload + LoRA Optuna on success.
-AFTER_SFT_FLAG="${AFTER_SFT:-}"
-if [[ -z "$AFTER_SFT_FLAG" ]]; then
-  AFTER_SFT_FLAG="$(uv run python - <<PY
-import yaml
-from pathlib import Path
-cfg = yaml.safe_load(Path("${CONFIG_PATH}").read_text()) or {}
-print("1" if cfg.get("after_sft") else "0")
-PY
-)"
-fi
-
-set +e
-uv run sft --config "${CONFIG_PATH}" "$@"
-EC=$?
-set -e
-
-if [[ "$EC" -eq 0 && "$AFTER_SFT_FLAG" == "1" ]]; then
-  SFT_OUT_DIR="$(uv run python - <<PY
-import yaml
-from pathlib import Path
-cfg = yaml.safe_load(Path("${CONFIG_PATH}").read_text()) or {}
-print(cfg.get("output_dir") or "outputs/sft-gsm8k-full")
-PY
-)"
-  FLAG="${SFT_OUT_DIR}/.after_sft_started"
-  mkdir -p "${SFT_OUT_DIR}"
-  if [[ -f "$FLAG" ]]; then
-    echo "AFTER_SFT: already started — skip" >&2
-  else
-    date -u +'%Y-%m-%dT%H:%M:%SZ' >"$FLAG"
-    echo "AFTER_SFT: chaining scripts/after_sft.sh" >&2
-    bash scripts/after_sft.sh >>"${SFT_OUT_DIR}/after_sft.log" 2>&1 || EC=$?
-  fi
-fi
-
-exit "$EC"
+exec uv run sft --config "${CONFIG_PATH}" "$@"

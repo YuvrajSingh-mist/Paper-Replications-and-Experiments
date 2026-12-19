@@ -488,7 +488,7 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 | **SFT LoRA @512** (`final/`) | 0 | — | — | — |
 | **full-FT k=0** | **0** | **0.1585±0.0000** | **0.1592±0.0000** | **95.9±0.0%** |
 | **full-FT k=1** | **1** | **0.1825±0.0031** | **0.1825±0.0031** | **99.2±0.2%** |
-| **LoRA k=1** | **1** | **0.1069±0.0015** | **0.1079±0.0018** | **94.7±0.5%** |
+| **LoRA k=1** | **1** | **0.1676±0.0027** | **0.1676±0.0027** | **99.0±0.3%** |
 | **LoRA k=3** | **3** | **0.1706±0.0023** | **0.1706±0.0023** | **99.9±0.1%** |
 | GRPO full-FT | 0 | — | — | — |
 | GRPO LoRA | 0 | — | — | — |
@@ -510,10 +510,10 @@ _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 | max_length | 512 |
 | Seeds | 7, 42, 1234 |
 | Decode | greedy · batch=32 · max_gen=1024 |
-| **strict** | **0.0569±0.0000** |
-| **flex** | **0.0220±0.0000** |
-| Per-seed strict | {'7': 0.05686125852918878, '42': 0.05686125852918878, '1234': 0.05686125852918878} |
-| Per-seed flex | {'7': 0.021986353297952996, '42': 0.021986353297952996, '1234': 0.021986353297952996} |
+| **strict** | **0.0462±0.0000** |
+| **flex** | **0.0288±0.0000** |
+| Per-seed strict | {'7': 0.04624715693707354, '42': 0.04624715693707354, '1234': 0.04624715693707354} |
+| Per-seed flex | {'7': 0.02880970432145565, '42': 0.02880970432145565, '1234': 0.02880970432145565} |
 | Eval root | `outputs/lm_eval/mathy-gemma-sft-lora-k0-gsm8k-k0-3seeds` |
 
 _Scores only — format rates are in the response-format table above._
@@ -649,11 +649,11 @@ One column per finished evaluation that has `answers_gsm8k.json`. Round-1 full f
 
 | Pattern | Base k=0 | Base k=1 | Base k=3 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=0 | full-FT k=1 | LoRA k=1 | LoRA k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
-| Both `<answer>`…`</answer>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
-| Proper format (reasoning **and** answer tags) | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 94.7±0.5% | 99.9±0.1% | — | — |
+| Both `<reasoning>`…`</reasoning>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
+| Both `<answer>`…`</answer>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
+| Proper format (reasoning **and** answer tags) | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
 | No tags, step-by-step prose | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
-| Opened but never closed | — | — | — | 4.1±0.0% | — | 4.1±0.0% | 0.8±0.2% | 5.3±0.5% | 0.1±0.1% | — | — |
+| Opened but never closed | — | — | — | 4.1±0.0% | — | 4.1±0.0% | 0.8±0.2% | 1.0±0.3% | 0.1±0.1% | — | — |
 | Closed without opening | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
@@ -846,19 +846,18 @@ SUITE=math ./evals.sh Qwen/Qwen2.5-0.5B-Instruct   # gsm8k|5
 
 ---
 
-## Naive rewards: correctness and format
+## GRPO rewards: correctness + finer format partials
 
-Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact numeric match from `<answer>` (else last number), plus format for non-empty `<reasoning>`/`<answer>` tags. Weights in `configs/grpo.yaml` (`[2.0, 1.0]`).
+Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`), weighted in `configs/grpo.yaml` (`answer: [2.0]`, `format: [1.0, 0.4, 0.5, 0.1]`):
 
-| Reward | Weight / rule | Status |
-| --- | --- | --- |
-| correctness | 1 if parsed answer matches gold | implemented |
-| format / think | partial credit for tags | implemented (light) |
-| lenient correctness | right number anywhere | TBD (reference worklog pattern) |
-| tag_check partial | per-tag credit | TBD |
-| exact (answer ∧ format) | higher weight | TBD |
+| Reward / metric | Rule / weights | Logged to Trackio | Status |
+| --- | --- | --- | --- |
+| `answer_reward` | `math-verify` (`parse` + `verify`) on `<answer>…</answer>` (else full text); `None` if gold unparseable (`weight=2.0`) | `rewards/answer_reward/{mean,std}`, `reward`, `reward_std` | implemented |
+| `format_reward` (finer partials) | `+0.4` non-empty `<reasoning>…</reasoning>` + `+0.5` numeric inside `<answer>…</answer>`, or `0.1` for empty shell tags (`weight=1.0`, max `0.9`) | `rewards/format_reward/{mean,std}`, `format/{reasoning_tag,reasoning_content,answer_tag,answer_numeric}` | implemented |
+| In-training `pass@1` & strict tag | Reuses `eval.tasks.gsm8k_passk.pass_at_k` on eval/train rollouts | `pass@1`, `answer/strict_tag` (`eval/`-prefixed during eval) | implemented |
+| EOS-first → max-length hit | Check EOS (`ids[-1] in eos_ids` or `finish_reason == "stop"`) first; if not hit, flag `len >= max_completion_length` or `finish_reason == "length"` | `completions/eos_hit_rate`, `completions/length_hit_rate`, per-row `eos_hit`/`length_hit`/`completion_tokens` | implemented |
 
-*(After first GRPO run: paste train curves + % of rollouts missing `<answer>`.)*
+*(After first full GRPO run: paste train curves + EOS/length-hit rates + % of rollouts missing `<answer>`.)*
 
 ---
 
@@ -887,13 +886,26 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`): exact nume
 | Field | Value |
 | --- | --- |
 | Config | `configs/grpo.yaml` |
-| Rollouts | vllm-metal workers (HTTP `/v1/completions`) |
-| Sync | save LoRA → rsync → `/v1/load_lora_adapter` every N steps |
-| `max_completion_length` | 512 |
-| `num_generations` | 4 |
-| Loss | `loss_type: grpo` |
+| Rollouts | `PipelinedGRPOTrainer` + `PrefetchRolloutFunc` → `vllm-metal` workers on `mini2`/`mini3` (`10.10.0.2:8080`, `10.10.0.3:8080`) |
+| Sync | save LoRA → `rsync` → `/v1/load_lora_adapter` every `sync.every_steps: 10` (draining prefetch first) |
+| `max_completion_length` | `512` (with EOS-first → `length_hit_rate` tracking) |
+| `num_generations` | `4` train (`temperature=0.7, top_p=0.95`) · `1` in-train eval (`eval_temperature=0.0, eval_top_p=null`, `per_device_eval_batch_size=8`, full `1319` test) |
+| Final post-train eval | `evaluate_passk` (`lm_eval` `HFLM`) using training `temperature`/`top_p`/`max_completion_length`, logging `lm_eval/{pass@1,pass@k,pass^k,correct_rate}` |
+| Trackio lifecycle fix | `_ensure_trackio_open()` in `src/grpo/train.py` prevents `TrackioCallback` crash on post-train `evaluate()` / `lm_eval` logging after `on_train_end()` |
+| Loss | `loss_type: grpo` (`beta: 0.001`) |
 
-*(Log worker sync bugs, importance-sampling ratios, entropy collapse, etc. here as they appear — mirror reference sections.)*
+---
+
+## Methodological mistakes & lessons learned (SFT → GRPO)
+
+Audit of completed SFT runs (`2026-12-18`) caught three comparability confounds that we are fixing before/during GRPO:
+
+1. **Not keeping LoRA `(r, α)` fixed across SFT arms:** Optuna picked `r=8, α=128` (`lr=1.570e-4`) for `sft-gemma-lora-gsm8k-full-k0`, whereas every other LoRA arm (`SmolLM2 k=0/1/3`, `Gemma k=1/3`) used `r=16, α=128` (`lr=2.607e-4`). Varying `(r, α)` changes both adapter capacity and `α/r` scaling (`16` vs `8`). Future LoRA arms (including GRPO) lock `r=16, α=128`.
+2. **`SmolLM2 LoRA k=1` invalid initial run:** `outputs/handoff/sft_lora_k1_train.yaml` mistakenly trained on `HuggingFaceTB/SmolLM-360M-Instruct` (**v1**, not `SmolLM2-360M-Instruct`) for only **1 epoch** (`max_eval_samples=256`, `bf16=false`), causing its `0.1069` score vs `0.17–0.18` for other SmolLM2 arms.
+3. **Not holding effective batch size (`eff_bs`) & `packing` constant across `k`:** SmolLM2 `k=0` runs used `eff_bs=4` (full-FT: `bs=2, ga=2, packing=true`; LoRA: `bs=4, ga=1, packing=false`), whereas `k=1/3` and Gemma runs used `eff_bs=2` (`bs=1, ga=2, packing=false`). Only `per_device_train_batch_size` needs to shrink for longer prompts; `gradient_accumulation_steps` should hold `eff_bs` constant.
+4. **Corrective re-runs launched (`2026-12-18`, queued with full `n=1319` × 3-seed `lm_eval` → `WORKLOG.md` → replacing Hub instances):**
+   - `mini2`: **SmolLM2 LoRA k=1** (`SmolLM2-360M-Instruct`, 4 epochs, `r=16, α=128, lr=2.607e-4`, `DTYPE=float16` eval)
+   - `mini3`: **Gemma LoRA k=0** (`gemma-3-270m-it`, 4 epochs, `r=16, α=128, lr=2.607e-4`, `DTYPE=bfloat16` eval)
 
 ---
 
@@ -958,4 +970,5 @@ Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are
 | 2026-12-13 | AUTO scores + **FT tags** table; `sync_worklog.py scores` |
 | 2026-12-14 | full-FT k=3 done (strict 0.166); k=1 train + LoRA-k3 Optuna live |
 | 2026-12-14 | Chains refresh scores **and tag counts** after every FT/LoRA eval; README rewrite |
+| 2026-12-18 | GRPO pipeline upgrades (pipelined rollouts, finer format partials + Trackio scalars, greedy in-train eval, `pass@1`/`pass@k`/`pass^k`, EOS-first → `length_hit_rate`); re-running SmolLM2 LoRA k=1 (`mini2`) & Gemma LoRA k=0 `r=16 α=128` (`mini3`) |
 
