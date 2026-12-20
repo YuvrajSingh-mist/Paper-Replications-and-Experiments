@@ -46,14 +46,14 @@ Post-Training/math/posttrain/
 
 | Path | Contents |
 | --- | --- |
-| `sft/full-k{K}/` | Full-FT train logs + recipe + eval summary (`K` explicit, including `k0`) |
-| `sft/lora-k{K}/` | LoRA train logs |
-| `optuna/sft-full-k{K}/` | Full-FT Optuna trials |
-| `optuna/sft-lora-k{K}/` | LoRA Optuna trials |
+| `sft/{smollm2,gemma}-full-k{K}/` | Full-FT train logs + recipe + eval summary (`K` explicit, including `k0`) |
+| `sft/{smollm2,gemma}-lora-k{K}/` | LoRA train logs |
+| `optuna/{smollm2,gemma}-sft-full-k{K}/` | Full-FT Optuna trials |
+| `optuna/{smollm2,gemma}-sft-lora-k{K}/` | LoRA Optuna trials |
 | `lm_eval/runs/…` | Post-train GSM8K eval trees |
 | `trackio/` | Trackio DB exports + charts |
 
-**Models (Trainer `final/` only):** [`mathy-sft`](https://huggingface.co/YuvrajSingh9886/mathy-sft) (k=0) · [`mathy-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-sft-k3) · [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) · `mathy-sft-lora-k{K}`
+**Models (Trainer `final/` only):** [`mathy-smollm2-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-smollm2-sft-k0) · [`mathy-smollm2-sft-lora-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-smollm2-sft-lora-k0) · [`mathy-gemma-sft-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-gemma-sft-k0) · [`mathy-gemma-sft-lora-k{K}`](https://huggingface.co/YuvrajSingh9886/mathy-gemma-sft-lora-k0)
 
 ---
 
@@ -110,8 +110,9 @@ GSM8K **test** (n=1319), strict = number in `<answer>`. Mean±std over eval seed
 | --- | ---: | ---: | ---: | ---: |
 | Base (prompting) | — | 0 | 0.000 | 0.082 |
 | Base (prompting) | — | 5 | 0.088±0.013 | 0.092±0.016 |
-| Full-FT | 0 | 0 | 0.159±0.000 | 0.159±0.000 |
+| Full-FT | 0 | 0 | 0.165±0.000 | 0.165±0.000 |
 | Full-FT | 1 | 1 | 0.183±0.003 | 0.183±0.003 |
+| LoRA | 0 | 0 | 0.183±0.000 | 0.183±0.000 |
 | LoRA | 1 | 1 | 0.168±0.003 | 0.168±0.003 |
 | LoRA | 3 | 3 | 0.171±0.002 | 0.171±0.002 |
 | GRPO | — | — | planned | planned |
@@ -120,14 +121,18 @@ Round-1 k=0 full/LoRA @2048 also in WORKLOG (`mathy-sft`, `mathy-sft-lora`).
 
 ### Gemma-3-270m-it (local `model_name` on mini3)
 
-| Arm | train-k | eval-k | strict | flex |
-| --- | ---: | ---: | ---: | ---: |
-| Full-FT | 0 | 0 | 0.066±0.000 | 0.067±0.000 |
-| Full-FT | 1 | 1 | 0.106±0.006 | 0.107±0.006 |
-| Full-FT | 3 | 3 | 0.098±0.002 | 0.098±0.002 |
-| LoRA | 0 | 0 | 0.046±0.000 | 0.029±0.000 |
-| LoRA | 1 | 1 | 0.111±0.002 | 0.066±0.002 |
-| LoRA | 3 | 3 | 0.100±0.002 | 0.020±0.002 |
+| Arm | train-k | eval-k | strict | flex | Proper tags |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base (prompting) | — | 0 | 0.000±0.000 | 0.068±0.000 | 0.0±0.0% |
+| Base (prompting) | — | 1 | 0.000±0.000 | 0.098±0.003 | 0.0±0.0% |
+| Base (prompting) | — | 3 | 0.003±0.001 | 0.079±0.005 | 2.1±0.5% |
+| Base (prompting) | — | 5 | 0.004±0.000 | 0.068±0.007 | 4.1±0.5% |
+| Full-FT | 0 | 0 | 0.066±0.000 | 0.067±0.000 | 84.1±0.0% |
+| Full-FT | 1 | 1 | 0.106±0.006 | 0.107±0.006 | 98.6±0.4% |
+| Full-FT | 3 | 3 | 0.098±0.002 | 0.098±0.002 | 99.6±0.2% |
+| LoRA | 0 | 0 | 0.046±0.000 | 0.029±0.000 | 14.3±0.0% |
+| LoRA | 1 | 1 | 0.111±0.002 | 0.066±0.002 | 85.5±0.6% |
+| LoRA | 3 | 3 | 0.100±0.002 | 0.020±0.002 | 99.8±0.0% |
 
 Gemma eval uses **bfloat16** on MPS (fp16 → NaN logits).
 

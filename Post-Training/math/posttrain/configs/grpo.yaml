@@ -4,18 +4,19 @@ model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 lora_init_path: outputs/sft-lora-gsm8k-full/final
 output_dir: outputs/grpo-smollm-lora-k0
 seed: 42
-hub_model_id: YuvrajSingh9886/mathy-grpo-lora
+hub_model_id: YuvrajSingh9886/mathy-smollm2-grpo-lora
 
 use_peft: true
 use_remote_rollouts: true
 
 tracking:
   backend: trackio
-  project: mathy-grpo-lora
+  project: mathy-smollm2-grpo-lora
   space_id: YuvrajSingh9886/mathy-trackio
   run_name: grpo-smollm-lora-k0
   also_wandb: false
 log_completions: true
+log_completions_every_steps: 5
 log_unique_prompts: false
 num_completions_to_print: 8
 trackio_rollouts:
@@ -45,26 +46,39 @@ data:
   train_split: train
   eval_split: test
   max_train_samples: null
-  max_eval_samples: null
+  max_eval_samples: 256
 
 grpo:
-  num_generations: 4
+  num_generations: 8
   max_completion_length: 512
   temperature: 0.7
   top_p: 0.95
   eval_temperature: 0.0
   eval_top_p: null
-  beta: 0.001
-  loss_type: grpo
+  beta: 0.0
+  loss_type: dapo
+  epsilon: 0.2
+  epsilon_high: 0.28
+  delta: null
+  mask_truncated_completions: true
+  scale_rewards: group
+  importance_sampling_level: token
+  overlong_buffer: 0
+  overlong_penalty_factor: 0.0
+  dynamic_sampling:
+    enabled: true
+    constant_batch_size: true
+    max_backfill_rounds: 2
+    std_eps: 1.0e-6
   reward_weights:
     answer: [2.0]
     format: [1.0, 0.4, 0.5, 0.1]
-  learning_rate: 0.0002607024758370766
+  learning_rate: 1.0e-5
   optim: adamw_torch_fused
-  per_device_train_batch_size: 2
+  per_device_train_batch_size: 4
   per_device_eval_batch_size: 8
-  gradient_accumulation_steps: 4
-  num_train_epochs: 2
+  gradient_accumulation_steps: 32
+  num_train_epochs: 1
   max_steps: -1
   gradient_checkpointing: true
   logging_steps: 1
@@ -103,7 +117,15 @@ rollouts:
   prefetch: true
 
 sync:
-  every_steps: 10
+  every_steps: 1
+  max_staleness: 16
+  async_versions: true
+  keep_versions: 3
+  transport: https
+  server_host: 10.10.0.1
+  server_port: 8090
+  agent_port: 8091
+  tls_cert_dir: outputs/grpo_tls
   local_adapter_dir: outputs/grpo-smollm-lora-k0/adapter_latest
   health_path: /health
   health_retries: 30

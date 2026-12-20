@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Audit math-verify ``parse`` on GSM8K gold answers (train/test).
-
-Runs the same gold ``parse()`` path as ``answer_reward``. Reports how many
-golds parse cleanly vs would return ``None`` (the ``if not gold_parsed`` branch).
-Also injects a synthetic bad gold to prove that branch fires.
-"""
+"""Audit math-verify parsing on GSM8K gold answers and verify the None-gold branch."""
 
 from __future__ import annotations
 
@@ -35,11 +30,6 @@ def _parse_gold(gold: str) -> bool:
 
 
 def audit_split(split: str, *, max_samples: int | None, dataset_name: str, subset: str) -> dict:
-    """Count how many GRPO ``answer`` golds parse with math-verify (same path as ``answer_reward``).
-
-    Returns:
-        Summary dict: ``n``, ``parsed_ok``, ``parsed_fail``, ``fail_rate``, ``failures`` (sample).
-    """
     ds = build_gsm8k_grpo_dataset(
         dataset_name=dataset_name,
         subset=subset,

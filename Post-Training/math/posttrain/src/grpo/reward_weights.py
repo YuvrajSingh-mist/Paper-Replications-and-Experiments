@@ -14,16 +14,6 @@ def _first_float(value: Any, *, name: str) -> float:
 
 
 def resolve_reward_weights(raw: Any) -> tuple[list[float] | None, tuple[float, float, float] | None]:
-    """Return ``([w_answer, w_format], (reasoning, numeric_answer, empty_tags) | None)``.
-
-    Nested YAML (preferred)::
-
-        reward_weights:
-          answer: [2.0]
-          format: [1.0, 0.4, 0.5, 0.1]  # TRL weight + partial scoring inside format_reward
-
-    Legacy flat list ``[2.0, 1.0]`` still accepted (TRL weights only).
-    """
     if raw is None:
         return None, None
     if isinstance(raw, dict):
