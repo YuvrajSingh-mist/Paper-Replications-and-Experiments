@@ -21,3 +21,6 @@ wandb/
 **/keepalive.txt
 **/tmux.session
 *.log
+.env
+.env.*
+!.env.example

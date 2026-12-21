@@ -17,6 +17,7 @@ dependencies = [
     "requests>=2.32.0",
     "tqdm>=4.66.0",
     "lm-eval[hf]>=0.4.13",
+    "inspect-ai>=0.3.292",
     "immutabledict>=4.0",
     "nltk>=3.8",
     "langdetect>=1.0.9",  # ifeval
@@ -33,9 +34,7 @@ sft = "sft.train:main"
 sweep = "sweep.optuna_sweep:main"
 grpo = "grpo.train:main"
 grpo-audit-gold = "grpo.audit_gold:main"
-eval = "eval.run:main"
 eval-passk = "eval.passk:main"
-eval-push = "eval.artifacts:main"
 data-prepare = "data.prepare:main"
 
 [build-system]

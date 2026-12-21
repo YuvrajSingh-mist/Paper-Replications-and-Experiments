@@ -19,20 +19,28 @@ HUB_DATA="${HUB_DATA:-YuvrajSingh9886/Mathy}"
 COLL="${COLL:-YuvrajSingh9886/mathy-6b1ffb436ee1c7bb16e4cfb1}"
 FLAG_DIR="${FLAG_DIR:-outputs/handoff}"
 
-# Dataset paths always include explicit -k{K} (including k0). Model ids keep legacy
-# mathy-sft / mathy-sft-lora aliases for k=0.
+# Dataset paths include explicit model family + -k{K} (e.g. sft/smollm2-full-k0, sft/gemma-lora-k0).
+MODEL_FAMILY="${MODEL_FAMILY:-}"
+if [[ -z "$MODEL_FAMILY" ]]; then
+  if [[ "${BASE_MODEL:-}${HUB_MODEL:-}${SFT_OUT:-}" == *gemma* ]]; then
+    MODEL_FAMILY="gemma"
+  else
+    MODEL_FAMILY="smollm2"
+  fi
+fi
+
 if [[ "$KIND" == "full" ]]; then
-  DATA_PREFIX="${DATA_PREFIX:-sft/full-k${K}}"
-  HUB_OPTUNA_PREFIX="optuna/sft-full-k${K}"
+  DATA_PREFIX="${DATA_PREFIX:-sft/${MODEL_FAMILY}-full-k${K}}"
+  HUB_OPTUNA_PREFIX="${HUB_OPTUNA_PREFIX:-optuna/${MODEL_FAMILY}-sft-full-k${K}}"
   if [[ "$K" == "0" ]]; then
     SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full}"
-    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-${MODEL_FAMILY}-sft-k0}"
     EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds}"
     TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft}"
     OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-full-k0}"
   else
     SFT_OUT="${SFT_OUT:-outputs/sft-gsm8k-full-k${K}}"
-    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-k${K}}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-${MODEL_FAMILY}-sft-k${K}}"
     EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-full-k${K}-gsm8k-k${EVAL_K}-3seeds}"
     TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft mathy-sft-optuna}"
     OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-full-k${K}}"
@@ -42,11 +50,11 @@ if [[ "$KIND" == "full" ]]; then
   BEST_JSON="${BEST_JSON:-${FLAG_DIR}/ft_k${K}_optuna_best.json}"
   DONE_FLAG="${DONE_FLAG:-${FLAG_DIR}/ft_k${K}_hub_upload_done}"
 elif [[ "$KIND" == "lora" ]]; then
-  DATA_PREFIX="${DATA_PREFIX:-sft/lora-k${K}}"
-  HUB_OPTUNA_PREFIX="optuna/sft-lora-k${K}"
+  DATA_PREFIX="${DATA_PREFIX:-sft/${MODEL_FAMILY}-lora-k${K}}"
+  HUB_OPTUNA_PREFIX="${HUB_OPTUNA_PREFIX:-optuna/${MODEL_FAMILY}-sft-lora-k${K}}"
   if [[ "$K" == "0" ]]; then
     SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full}"
-    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-lora}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-${MODEL_FAMILY}-sft-lora-k0}"
     EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-lora-gsm8k-k0-3seeds}"
     # also accept legacy local name
     [[ -d "$EVAL_OUT" ]] || EVAL_OUT="outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds"
@@ -54,7 +62,7 @@ elif [[ "$KIND" == "lora" ]]; then
     OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-lora-k0}"
   else
     SFT_OUT="${SFT_OUT:-outputs/sft-lora-gsm8k-full-k${K}}"
-    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-sft-lora-k${K}}"
+    HUB_MODEL="${HUB_MODEL:-YuvrajSingh9886/mathy-${MODEL_FAMILY}-sft-lora-k${K}}"
     EVAL_OUT="${EVAL_OUT:-outputs/lm_eval/mathy-sft-lora-k${K}-gsm8k-k${EVAL_K}-3seeds}"
     TRACKIO_PROJECTS="${TRACKIO_PROJECTS:-mathy-sft-lora mathy-sft-optuna mathy-sft-lora-optuna}"
     OPTUNA_DIR="${OPTUNA_DIR:-outputs/optuna/sft-lora-k${K}}"
@@ -124,16 +132,83 @@ model_tag = "gemma-3-270m-it" if "gemma" in base_model.lower() else "smollm2"
 create_repo(model_repo, repo_type="model", exist_ok=True, private=False)
 tag_k = f"k{k}" if k != "0" else "k0"
 kind_tag = "lora" if kind == "lora" else "full-ft"
+kind_label = "LoRA" if kind == "lora" else "Full-FT"
+family_label = "Gemma-3-270m-it" if "gemma" in base_model.lower() else "SmolLM2-360M-Instruct"
+short_name = model_repo.split("/", 1)[-1]
+eval_sum = {}
+es_p = Path(os.environ.get("SUMMARY_JSON", ""))
+if es_p.is_file():
+    try:
+        eval_sum = json.loads(es_p.read_text())
+    except Exception:
+        eval_sum = {}
+final_m = {}
+fm_p = out / "final_metrics.json"
+if fm_p.is_file():
+    try:
+        final_m = json.loads(fm_p.read_text())
+    except Exception:
+        final_m = {}
+strict_s = (
+    f"{eval_sum['strict_mean']:.4f}±{eval_sum.get('strict_std', 0.0):.4f}"
+    if "strict_mean" in eval_sum
+    else "—"
+)
+flex_s = (
+    f"{eval_sum['flex_mean']:.4f}±{eval_sum.get('flex_std', 0.0):.4f}"
+    if "flex_mean" in eval_sum
+    else "—"
+)
+eval_loss_s = f"{final_m['eval_loss']:.4f}" if isinstance(final_m.get("eval_loss"), (int, float)) else "—"
+lora_line = ""
+ac_p = final / "adapter_config.json"
+if ac_p.is_file():
+    ac_d = json.loads(ac_p.read_text())
+    lora_line = (
+        f"| LoRA | `r={ac_d.get('r')}, α={ac_d.get('lora_alpha')}, "
+        f"dropout={ac_d.get('lora_dropout')}` |\n"
+    )
 card = f"""---
 license: apache-2.0
 base_model: {base_model}
-tags: [mathy, gsm8k, sft, {model_tag}, {kind_tag}, {tag_k}]
+datasets:
+- openai/gsm8k
+language:
+- en
+tags:
+- mathy
+- gsm8k
+- sft
+- {model_tag}
+- {kind_tag}
+- {tag_k}
 ---
-# Mathy SFT — {"LoRA" if kind == "lora" else "full-FT"} (train-k={k})
 
-Trainer `final/` only (no mid-run checkpoints).
-Eval: GSM8K test × 3 seeds at eval-k={eval_k}.
-Dataset artifacts: `{data_repo}/{prefix}/`
+# {short_name}
+
+Part of the [**Mathy**](https://huggingface.co/collections/{coll}) project — post-training small instruct models on [GSM8K](https://huggingface.co/datasets/openai/gsm8k) with structured `<reasoning>` / `<answer>` tags on Apple Silicon (MPS).
+
+**Arm:** {family_label} · **{kind_label}** · `train-k={k}` / `eval-k={eval_k}` (Trainer `final/` only — no mid-run checkpoints).
+
+## GSM8K Test Scores (`n=1319`, greedy, 3 seeds `{{7, 42, 1234}}`)
+
+| strict (`<answer>`) | flex (any number) | `eval_loss` |
+| :---: | :---: | :---: |
+| **{strict_s}** | {flex_s} | {eval_loss_s} |
+
+## Configuration
+
+| Setting | Value |
+| --- | --- |
+| Base model | [`{base_model}`](https://huggingface.co/{base_model}) |
+| Method | {kind_label} (TRL `SFTTrainer`, MPS `bf16`) |
+| Few-shot demos (`train-k` / `eval-k`) | `{k}` / `{eval_k}` |
+{lora_line}
+## Artifacts & Links
+
+- **Dataset / logs / evals:** [`{data_repo}/{prefix}`](https://huggingface.co/datasets/{data_repo}/tree/main/{prefix})
+- **HF Collection:** [Mathy](https://huggingface.co/collections/{coll})
+- **Code & WORKLOG:** [GitHub (`smollm-gsm8k`)](https://github.com/YuvrajSingh-mist/Paper-Replications-and-Experiments/tree/smollm-gsm8k/Post-Training/math/posttrain)
 """
 (final / "README.md").write_text(card)
 api.upload_folder(
@@ -210,15 +285,18 @@ except Exception as e:
 print(f"artifacts → https://huggingface.co/datasets/{data_repo}/tree/main/{prefix}")
 PY
 
-# lm_eval shards (push_single_run expects one seed dir, not the parent)
+# lm_eval shards (direct upload via huggingface_hub)
 if [[ -d "$EVAL_OUT" ]]; then
   echo "[$(ts)] uploading lm_eval shards under ${EVAL_OUT}"
   uv run python -c "
 from pathlib import Path
-from eval.artifacts import push_single_run
+from huggingface_hub import HfApi
+api = HfApi()
 root = Path('${EVAL_OUT}')
 for shard in sorted(p for p in root.iterdir() if p.is_dir() and p.name.startswith('gsm8k-')):
-    print(push_single_run(shard, repo_id='${HUB_DATA}'))
+    dst = f'lm_eval/runs/{root.name}/{shard.name}'
+    api.upload_folder(folder_path=str(shard), path_in_repo=dst, repo_id='${HUB_DATA}', repo_type='dataset', commit_message=dst)
+    print(f'uploaded {dst}')
 " || true
 fi
 

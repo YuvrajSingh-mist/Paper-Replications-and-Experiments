@@ -457,6 +457,30 @@ So: **flex ≈ “got the math somehow”**; **strict ≈ “got the math in the
 
 **Read:** demos (k≥1) teach tags; best base **strict** is still **k=5** (0.0882±0.0134).
 
+### Baseline — Gemma-3-270m-it (`k=0, 1, 3, 5` × 3 seeds, recovered from `mini3`)
+
+Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/` (greedy, `batch=32`, `max_gen=1024`, `bfloat16` on MPS; uploaded to `YuvrajSingh9886/Mathy/lm_eval/runs/gsm8k-k{0,1,3,5}-s{7,42,1234}/__Users__yuvrajsingh3__models__gemma-3-270m-it/` + `gemma-3-270m-it-base-summary/`).
+
+| k | strict (`<answer>`) | flex (any #) | Proper tags | Unclosed tags | No tags |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.0000±0.0000 | 0.0675±0.0000 | 0.0±0.0% | 0.0±0.0% | 97.1±0.0% |
+| 1 | 0.0000±0.0000 | **0.0975±0.0034** | 0.0±0.0% | 0.1±0.1% | 98.9±0.2% |
+| 3 | 0.0025±0.0012 | 0.0791±0.0053 | 2.1±0.5% | 13.2±0.1% | 84.0±0.6% |
+| 5 | **0.0035±0.0004** | 0.0680±0.0070 | **4.1±0.5%** | 36.6±1.8% | 58.8±1.1% |
+
+**Read:** Unlike SmolLM2 (`92.6%` tags at `k=5`), Gemma-3-270m-it barely follows `<reasoning>`/`<answer>` from demos alone (**`4.1%` proper tags**, `36.6%` unclosed at `k=5`; `strict=0.0035`). `flex` peaks at `k=1` (`0.0975`) and **drops back to `0.0680` at `k=5`**. SFT (`0.1064–0.1112` strict at `k=1`) gives a **`30–32×` strict jump** over best base `k=5`.
+
+### Gemma-3-270m-it SFT — Scores & Tag Rates (`n=1319`, greedy, `bfloat16`, seeds `{7, 42, 1234}`)
+
+| Arm | k | strict (`<answer>`) | flex (any #) | Proper tags | `<reasoning>` | `<answer>` | Closed w/o open |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full-FT | 0 | 0.0660±0.0000 | 0.0667±0.0000 | 84.1±0.0% | 84.1±0.0% | 84.2±0.0% | 0.0±0.0% |
+| Full-FT | 1 | 0.1064±0.0063 | **0.1066±0.0064** | 98.6±0.4% | 98.6±0.4% | 98.6±0.4% | 0.0±0.0% |
+| Full-FT | 3 | 0.0983±0.0022 | 0.0983±0.0022 | 99.6±0.2% | 99.6±0.2% | 99.6±0.2% | 0.0±0.0% |
+| LoRA (`r=16, α=128`) | 0 | 0.0462±0.0000 | 0.0288±0.0000 | 14.3±0.0% | 14.3±0.0% | 90.7±0.0% | 76.2±0.0% |
+| LoRA (`r=16, α=128`) | 1 | **0.1112±0.0022** | 0.0662±0.0016 | 85.5±0.6% | 85.5±0.6% | 99.6±0.0% | 6.8±0.5% |
+| LoRA (`r=16, α=128`) | 3 | 0.1001±0.0015 | 0.0200±0.0024 | **99.8±0.0%** | 99.8±0.0% | 99.8±0.0% | 0.0±0.0% |
+
 ### Locked eval design (2026-12-13)
 
 **Thesis:** stacking more few-shot demos to “teach” the tag format defeats the point of fine-tuning. SFT (full / LoRA) should internalize `<reasoning>`/`<answer>` so that **after GRPO**, the format reward is already satisfied and GRPO can focus on **correct answers inside that structure**. Any “brownie points” from SFT on GSM8K accuracy at the structure floor (k=0) are a bonus — not a substitute for GRPO.
@@ -484,9 +508,9 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 | Base Instruct | 0 | — | — | — |
 | Base Instruct | 1 | — | — | — |
 | Base Instruct | 3 | — | — | — |
-| **SFT full-FT @512** (`final/`) | **0** | **0.1585±0.0000** | **0.1592±0.0000** | **95.9±0.0%** |
-| **SFT LoRA @512** (`final/`) | 0 | — | — | — |
-| **full-FT k=0** | **0** | **0.1585±0.0000** | **0.1592±0.0000** | **95.9±0.0%** |
+| **SFT full-FT @512** (`final/`) | **0** | **0.1653±0.0000** | **0.1653±0.0000** | **97.4±0.0%** |
+| **SFT LoRA @512** (`final/`) | **0** | **0.1835±0.0000** | **0.1835±0.0000** | **96.6±0.0%** |
+| **full-FT k=0** | **0** | **0.1653±0.0000** | **0.1653±0.0000** | **97.4±0.0%** |
 | **full-FT k=1** | **1** | **0.1825±0.0031** | **0.1825±0.0031** | **99.2±0.2%** |
 | **LoRA k=1** | **1** | **0.1676±0.0027** | **0.1676±0.0027** | **99.0±0.3%** |
 | **LoRA k=3** | **3** | **0.1706±0.0023** | **0.1706±0.0023** | **99.9±0.1%** |
@@ -649,12 +673,12 @@ One column per finished evaluation that has `answers_gsm8k.json`. Round-1 full f
 
 | Pattern | Base k=0 | Base k=1 | Base k=3 | full-FT @512 k=0 | LoRA @512 k=0 | full-FT k=0 | full-FT k=1 | LoRA k=1 | LoRA k=3 | GRPO-full k=0 | GRPO-LoRA k=0 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Both `<reasoning>`…`</reasoning>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
-| Both `<answer>`…`</answer>` | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
-| Proper format (reasoning **and** answer tags) | — | — | — | 95.9±0.0% | — | 95.9±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
-| No tags, step-by-step prose | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
-| Opened but never closed | — | — | — | 4.1±0.0% | — | 4.1±0.0% | 0.8±0.2% | 1.0±0.3% | 0.1±0.1% | — | — |
-| Closed without opening | — | — | — | 0.0±0.0% | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Both `<reasoning>`…`</reasoning>` | — | — | — | 97.4±0.0% | 96.6±0.0% | 97.4±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
+| Both `<answer>`…`</answer>` | — | — | — | 97.4±0.0% | 96.6±0.0% | 97.4±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
+| Proper format (reasoning **and** answer tags) | — | — | — | 97.4±0.0% | 96.6±0.0% | 97.4±0.0% | 99.2±0.2% | 99.0±0.3% | 99.9±0.1% | — | — |
+| No tags, step-by-step prose | — | — | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
+| Opened but never closed | — | — | — | 2.6±0.0% | 3.4±0.0% | 2.6±0.0% | 0.8±0.2% | 1.0±0.3% | 0.1±0.1% | — | — |
+| Closed without opening | — | — | — | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | 0.0±0.0% | — | — |
 
 _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 
@@ -665,52 +689,52 @@ _Auto-synced tag counts from `answers_gsm8k.json` · seeds [7, 42, 1234]_
 
 | Field | Value |
 | --- | --- |
-| Model | `outputs/sft-gsm8k-full/final` (ep1 best, `eval_loss=0.4695`) |
+| Model | `outputs/sft-gsm8k-full-k0/final` (`packing=false`, `eff_bs=2`, 4 ep, `eval_loss=0.4668`) |
 | Prompt | same GRPO-style system + question; **no demos** |
 | Shots | k = **0** only |
 | Seeds | 7, 42, 1234 (identical scores — no demos) |
 | Decode | greedy · batch=32 · max_gen=1024 |
-| Output | `outputs/lm_eval/mathy-sft-full-gsm8k-k0-5-3seeds/` |
-| Status | **Done** (`2026-12-13 01:55 IST`) |
+| Output | `outputs/lm_eval/mathy-sft-full-k0-gsm8k-k0-3seeds/` |
+| Status | **Done** (`2026-12-19 08:37 IST`) |
 
 **Scores (n=1319; per-seed + mean±std)**
 
 | seed | flex | strict (`<answer>`) |
 | ---: | ---: | ---: |
-| 7 | 0.1494 | 0.1486 |
-| 42 | 0.1494 | 0.1486 |
-| 1234 | 0.1494 | 0.1486 |
-| **mean±std** | **0.1494±0.0000** | **0.1486±0.0000** |
+| 7 | 0.1653 | 0.1653 |
+| 42 | 0.1653 | 0.1653 |
+| 1234 | 0.1653 | 0.1653 |
+| **mean±std** | **0.1653±0.0000** | **0.1653±0.0000** |
 
 _Tag counts → AUTO FT tags table above._
 
-**Read:** Full-FT at k=0 **beats base k=5** on strict (0.1486 vs 0.0882) and matches/exceeds base k=5 format without demos — supports the thesis that SFT internalizes structure.
+**Read:** Full-FT at k=0 **beats base k=5** on strict (0.1653 vs 0.0882) with 97.4% proper tags — supports the thesis that SFT internalizes structure.
 
 ### Run — SFT LoRA best ckpt · k=0 × 3 seeds
 
 | Field | Value |
 | --- | --- |
-| Model | `outputs/sft-lora-gsm8k-full/final` (Optuna best lr≈2.61e-4 · r=16 · α=128) |
+| Model | `outputs/sft-lora-gsm8k-full/final` (Optuna best lr≈2.61e-4 · r=16 · α=128 · `packing=false` · `eff_bs=2` · 4 ep) |
 | Prompt | same GRPO-style system + question; **no demos** |
 | Shots | k = **0** only (Round-1 structure floor — not a k-sweep) |
 | Seeds | 7, 42, 1234 (identical scores — no demos) |
 | Decode | greedy · batch=32 · max_gen=1024 |
-| Output | `outputs/lm_eval/mathy-sft-lora-gsm8k-k0-5-3seeds/` |
+| Output | `outputs/lm_eval/mathy-sft-lora-gsm8k-k0-3seeds/` |
 | Hub | [`mathy-sft-lora`](https://huggingface.co/YuvrajSingh9886/mathy-sft-lora) · [`lm_eval/…/mathy-sft-lora-gsm8k-k0-3seeds`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/lm_eval/runs/mathy-sft-lora-gsm8k-k0-3seeds) |
-| Status | **Done** (`2026-12-13`) |
+| Status | **Done** (`2026-12-19 08:59 IST`) |
 
 **Scores (n=1319; per-seed + mean±std)**
 
 | seed | flex | strict (`<answer>`) |
 | ---: | ---: | ---: |
-| 7 | 0.1729 | 0.1721 |
-| 42 | 0.1729 | 0.1721 |
-| 1234 | 0.1729 | 0.1721 |
-| **mean±std** | **0.1729±0.0000** | **0.1721±0.0000** |
+| 7 | 0.1835 | 0.1835 |
+| 42 | 0.1835 | 0.1835 |
+| 1234 | 0.1835 | 0.1835 |
+| **mean±std** | **0.1835±0.0000** | **0.1835±0.0000** |
 
 _Tag counts → AUTO FT tags table above._
 
-**Read:** LoRA k=0 **beats full-FT @512** on strict (0.1721 vs 0.1486) with matching tag quality (~96.8% vs 96.6%).
+**Read:** LoRA k=0 **beats full-FT @512** on strict (0.1835 vs 0.1653) with matching tag quality (96.6% vs 97.4%).
 
 ### Reward-format checks
 
@@ -887,12 +911,45 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`), weighted i
 | --- | --- |
 | Config | `configs/grpo.yaml` |
 | Rollouts | `PipelinedGRPOTrainer` + `PrefetchRolloutFunc` → `vllm-metal` workers on `mini2`/`mini3` (`10.10.0.2:8080`, `10.10.0.3:8080`) |
-| Sync | save LoRA → `rsync` → `/v1/load_lora_adapter` every `sync.every_steps: 10` (draining prefetch first) |
+| Sync | save LoRA → `rsync` → `/v1/load_lora_adapter` every `sync.every_steps: 20` (draining prefetch first) |
 | `max_completion_length` | `512` (with EOS-first → `length_hit_rate` tracking) |
-| `num_generations` | `4` train (`temperature=0.7, top_p=0.95`) · `1` in-train eval (`eval_temperature=0.0, eval_top_p=null`, `per_device_eval_batch_size=8`, full `1319` test) |
-| Final post-train eval | `evaluate_passk` (`lm_eval` `HFLM`) using training `temperature`/`top_p`/`max_completion_length`, logging `lm_eval/{pass@1,pass@k,pass^k,correct_rate}` |
+| `num_generations` | `4` train (`temperature=0.7, top_p=0.95`) · `1` in-train eval (`eval_temperature=0.0, eval_top_p=null`, `per_device_eval_batch_size=8`, `max_eval_samples=256` every `eval_steps=250`) |
+| Final post-train eval | `evaluate_passk` (`lm_eval` `HFLM`) on full `1319` test using training `temperature`/`top_p`/`max_completion_length`, logging `lm_eval/{pass@1,pass@k,pass^k,correct_rate}` |
 | Trackio lifecycle fix | `_ensure_trackio_open()` in `src/grpo/train.py` prevents `TrackioCallback` crash on post-train `evaluate()` / `lm_eval` logging after `on_train_end()` |
-| Loss | `loss_type: grpo` (`beta: 0.001`) |
+| Loss | `loss_type: grpo` (`beta: 0.01`, `learning_rate: 1.0e-5`, `num_train_epochs: 1`) |
+
+### GRPO Experiment Log & Failure Analysis (SmolLM2 LoRA k=0)
+
+- **Exp 1 — Initial 2-epoch run (profiled & stopped for cadence):** `lr=2.607e-4, beta=0.001, num_train_epochs=2 (7,472 steps), eval_steps=50` on full `1,319` test, `sync.every_steps=10`. First 20 steps averaged **`10.35 s/step`** (`7.25–11.7 s/it`):
+  - Worker HTTP rollouts (`mini2`/`mini3`, overlapped via prefetch): `2.66–9.01 s/batch` (`207–364 tok/s`).
+  - Trainer compute (`mini1`, `bs=2, grad_accum=4`): `2.43–6.88 s/step`.
+  - Weight sync (`every_steps=10`): `4.43 s` + `~4.2 s` prefetch drain.
+  - Stopped to switch to `num_train_epochs=1`, `eval_steps=250` (`max_eval_samples=256`), and `sync.every_steps=20` (saving ~15–20h of train + mid-train eval time).
+- **Exp 2 — Failed (`lr=2.607e-4` collapse → `NaN` at step 360):** `lr=2.607e-4, beta=0.001, 1 ep (3,736 steps), eval_steps=250, max_eval_samples=256, sync.every_steps=20`. Crashed at **`360/3736`** with `400 Bad Request: Out of range float values are not JSON compliant: nan` from `mini2`/`mini3`.
+  - **Root cause:** reusing SFT's `2.607e-4` LR for GRPO (~10–25× too high) caused exponential KL blow-up (`exp(ref - cur)` in TRL's KL estimator) and `NaN` LoRA weights.
+  - **Step-250 eval (already collapsed):** `eval_kl = 4.016e+11`, `eval_pass@1 = 0.0078` (down from `0.1835` SFT), `eval_format/reasoning_tag = 0%` (down from `96.6%`), `eval_completions/length_hit_rate = 100%` (`512` tokens).
+  - **Steps 335–360:** `kl` escalated `4.9e9 → 3.9e14 → 2.5e23 → NaN`, `grad_norm` turned `nan`, and all **`448`** tensors in `adapter_latest/adapter_model.safetensors` became non-finite; step-360 weight sync pushed those `NaN` weights to `mini2`/`mini3`.
+- **Exp 3 — Lower LR + KL anchor (stopped at ~`2565/3736` to test `beta=0.0`):** `lr=1.0e-5, beta=0.01, 1 ep (3,736 steps), eval_steps=250/256, sync.every_steps=20`. Completely stable (`eval_kl = 0.0023–0.0043`); eval trajectory: `0.2148` (250) → `0.2344` (500/750) → `0.2266` (1000) → `0.2188` (1250/1500) → **`0.2422`** (1750 peak) → `0.2266` (2000) → `0.2305` (2250) → `0.2383` (2500, `eval_reward=1.366`, `format_tag=0.988`). Stopped to ablate KL-free (`beta=0.0`) + faster every-step sync.
+- **Exp 4 — No-KL + async every-step sync (`~694/3736`, superseded by full 4/4 DAPO):** `beta=0.0, sync.every_steps=1, max_staleness=16`. Removed KL penalty + reference logprobs (`eval_runtime` dropped **`~255s → ~176s`**; step 250 `0.2383`, step 500 `0.2266`, `staleness=1–2`). Stopped to launch full 4/4 DAPO + HTTPS sync + direct snapshot.
+- **Exp 5 — Switched GRPO → Full 4/4 DAPO + HTTPS sync + fast snapshot (`2026-12-20 05:50 IST`, stopped at ~`118/3736`):** **`48.9%` (`46/94`) of Exp 4 batches had `frac_reward_zero_std = 1.0` (zero advantage / zero gradient)**, so we switched from GRPO to full 4/4 DAPO (`loss_type=dapo, beta=0.0, epsilon=0.2/0.28, mask_truncated_completions=true, overlong_buffer=128, dynamic_sampling=true (prime-rl), transport=https, every_steps=1, max_staleness=16, log_completions_every_steps=10`, `G=4, bs=2, ga=4`). Early steps hit `frac_reward_zero_std=0` (`kept=2/2`, `dynamic_filter_rate=0.5–0.6`, `backfill_rounds=1–3`). Stopped to scale `num_generations` `4 → 8`.
+- **Exp 6 — DAPO `G=8, bs=2, ga=16` (stopped at ~`3/1868`):** Scaled group size `4 → 8` (`4` prompts / `32` seqs/step; drops `0/G` chance at 20% acc from `~41% → ~17%`). Stopped quickly after `mini1` VRAM check showed `bs=4` fits with `0` swap.
+- **Exp 7 — DAPO `G=8, bs=4, ga=8` (`2026-12-20 06:24 IST`, stopped at `1190/1868`):** `4` prompts / `32` seqs/step (`1,868` steps/epoch, `eval_steps=125`, `max_eval_samples=256`, `max_backfill_rounds=2`). `0.00M` swap, `0` errors/NaNs, `policy_staleness=1–2`. Filtered train `ans_mean` climbed `0.3134` (`1–200`) → `0.3638` (`601–800`) → `0.3525` (`1001–1168`, `dyn_filt≈0.40–0.43`, `fmt_mean≈0.897`, `len_hit=0.2%`). Unfiltered eval (`n=256`): `0.2148` (`125`) → `0.2070` (`250`) → `0.2461` (`375`) → `0.2500` (`500`) → `0.2500` (`625`) → `0.2617` (`750`, `100%` fmt/EOS) → **`0.2812`** (`875` peak) → `0.2422` (`1000`) → `0.2578` (`1125`, `100%` fmt/EOS, `0%` len-hit). Stopped to raise `ga: 8 → 32` (`P: 4 → 16` prompts/step) for cleaner gradients and fewer steps/epoch.
+- **Exp 8 — DAPO `G=8, bs=4, ga=32` (`2026-12-20 18:01 IST`, stopped at ~`30/467`):** Same `lr=1e-5`, `beta=0.0`, full 4/4 DAPO, and `dynamic_sampling` (`max_backfill_rounds=2`), scaling `ga: 8 → 32` (`P=16` unique prompts / `128` seqs/step, `467` steps/epoch, `eval_steps=50`, `log_completions_every_steps=5`). First run on the refactored `src/grpo/{helpers,logging,rewards,workers/rollouts}` layout (`0.00M` swap, `staleness=0–1`, `pass@1` noise tightened to `0.219–0.422`, rollout `414 tok/s`). Stopped early to disable `overlong_reward` (`overlong_buffer=0`) and gate `pass@1`/`answer/strict_tag` logging to eval-only. Profile also showed TRL pads the full `128`-seq batch to `max_len=512` (~`86%` of steps), inflating step wall to `~192–200s/it` (`step_time≈89s` + `_prepare_inputs≈103s`).
+- **Exp 9 — DAPO `G=8, bs=4, ga=32`, no overlong, eval-only `pass@1` (`2026-12-20 19:35 IST`, stopped at `29/467`):** Identical to Exp 8 except `overlong_buffer=0, overlong_penalty_factor=0.0` (reward = `2.0 * answer + 1.0 * format`, range `0.0–2.9`) and `pass@1`/`answer/strict_tag` logged on eval batches only (`189.77s/it`, `0.00M` swap, `0` errors). Stopped and artifacts/Trackio DB removed.
+- **Exp 10 — Colab L4 Unsloth + colocated vLLM smoke through step `50` (`2026-12-20 23:38–00:22 IST`, done & cleaned):** Ported pipeline to `notebooks/grpo_dapo_unsloth_colab.ipynb` (`bf16`, merge SFT LoRA → fresh `r=16, α=128` GRPO LoRA, `lora_dropout=0.0`, `bs=16, ga=8` → `128` seqs / `P=16`, `vllm_mem=0.50`, WandB tracking, Google Drive persistence). **Speedup: `6.62s/step` steady-state (`~29×` faster than Mac Minis' `189s/step`)**, peak VRAM **`11.74 / 23.0 GB`**, `rollout_kl_k3=0.00022`, `zero_advantage_rows_skipped≈50%`, `0` errors/NaNs, `14.9 min` total (`~7.4 min` train + `~7.3 min` full-test `k=8` eval). Step-50 full-test `k=8` eval (`1,319 × 8 = 10,552` samples, `3,692 tok/s`): **`pass@1=0.1490`**, **`strict_tag=0.1489`**, **`pass@8=0.4367`**, **`pass^8=0.0190`**, `format=0.8938`. WandB: `https://forge.coreweave.com/wandb/rentio/mathy-smollm2-grpo-lora/runs/dcha9tpu`. Smoke artifacts deleted to start clean Exp 11.
+- **Exp 11 — Clean full-epoch Colab L4 Unsloth + vLLM (`2026-12-21 00:44 IST`, in flight from step `0`):** Executed directly from `notebooks/grpo_dapo_unsloth_colab.ipynb` via `jupyter nbconvert --execute` (`1fdec01`) with `max_num_seqs=128`, `GroupedWandbCallback` (splits WandB into `train_rewards/`, `train_completions/`, `train_sampling/`, `train_clip_ratio/`, `train_optimization/`, `train_system/`, `eval_accuracy/`, etc.), `final_metrics.json` eval capture, `.env` + `eval_tasks/gsm8k.yaml` on Drive, `eval_steps=50` full-test `k=8`, final `inspect_ai` + `lm-eval` greedy `pass@1`, and `PUSH_TO_HUB=true`.
+- **Takeaway:** LoRA geometry (`r=16, α=128`) can match SFT→GRPO, **but RL/GRPO LR must be ~10–25× lower than SFT LR**. Always watch `kl`/`entropy`, `eval_format/reasoning_tag`, and `eval_completions/length_hit_rate` at the first eval checkpoint to catch policy collapse early.
+
+### Pipeline & Algorithm Improvements (`2026-12-20` — What / Why / How)
+
+| Improvement | What | Why | How |
+| --- | --- | --- | --- |
+| **No-KL + full 4/4 DAPO** | Switched `grpo` → `dapo` (`beta=0.0`, `epsilon=0.2/0.28`, `mask_truncated_completions=true`, `overlong_buffer=128`, `overlong_penalty_factor=1.0`); all args exposed in `configs/grpo.yaml`. | Eliminates reference-model KL compute (`eval_runtime` **`255s → 176s`**), applies Clip-Higher + token-level loss, and penalizes near-512 rambling completions instead of hard truncation cliffs. | Forwarded DAPO args to TRL `GRPOConfig` in `src/grpo/train.py`; added `overlong_reward` / `score_overlong_length` in `src/grpo/rewards.py`. |
+| **Dynamic sampling (`prime-rl` pattern)** | Pre-batch zero-advantage group filter (`std <= 1e-6`) with `constant_batch_size=true` backfill (`max_backfill_rounds=3`). | `48.9%` (`46/94`) of prior batches had `frac_reward_zero_std=1.0` (zero gradient); filtering keeps trainer updates informative (`5/5` initial steps non-zero). | New `src/grpo/workers/dynamic_filter.py` hooked in `PipelinedGRPOTrainer._generate_and_score_completions`; caches winning rollouts in `PrefetchRolloutFunc.stage_cached_rollout` to avoid duplicate worker calls. Logs `completions/dynamic_filter_rate` + `system/dynamic_*`. |
+| **Every-step HTTPS versioned sync** | Replaced sequential SSH/`rsync` (`3.91–4.00s`) with in-process TLS file server + worker pull agents over Thunderbolt (`10.10.0.x`), `keep_versions=3`, `max_staleness=16`. | Old sync wasted ~95% of time on SSH/rsync framing & discarded prefetch on sync steps. HTTPS streams raw bytes directly over Thunderbolt (**`0.072–0.168s`** background, **`0.025–0.064s`** idle vLLM swap, **`staleness=0–2`**). | Split into `src/grpo/workers/{tls,versions,https_server,https_agent,ssh_sync,adapter_https,sync}.py`. Trainer (`10.10.0.1:8090`) serves `adapters/v{step}/` with SHA-256 manifest; pure-stdlib agents on `mini2`/`mini3` (`:8091`) verify SHA-256, rename atomically, and prune remotely; swaps only happen when workers are idle. |
+| **Direct LoRA snapshot** | Replaced per-step `peft.save_pretrained()` with direct `named_parameters()` CPU copy + background `safetensors.save_file`. | `save_pretrained()` triggered HF Hub `config.json` lookups every step (`0.65s/step`). Direct snapshot cuts trainer pause to **`0.084–0.087s`** (7.7× faster, zero `LlamaConfig` spam). | `snapshot_lora_state_dict` + `write_adapter_version` in `src/grpo/workers/versions.py`; caches `adapter_config.json` once at init. Lazy `safetensors` import keeps worker agents pure stdlib. |
+| **Trackio Trace enrichment & throttling** | Populated Trace `LATENCY`, `worker`, `model`, `usage` (`prompt/completion/total_tokens`); throttled train tables/traces to `log_completions_every_steps=10`. | Trackio Traces showed `—` for latency/usage, and serializing `pandas` tables + 8 Traces every single step bloated the `~3.5s` step residual. | Popped `rollout_latency_ms`/`rollout_worker`/`rollout_model`/`policy_version`/`policy_staleness` in `src/grpo/trackio_rollouts.py`; scalars stay at `logging_steps=1` and eval tables always log. |
+| **Worker concurrency check** | Benchmarked `4× parallel n=1` vs `1× batched n=4` on `mini2` (`max_tokens=128`). | Verify whether grouping identical prompts cuts prefill latency. | `2.017s` (`253.8 tok/s`) vs `2.010s` (`254.7 tok/s`) — `vllm-metal` already batches all 4 requests concurrently; kept current fan-out. |
 
 ---
 
@@ -970,5 +1027,9 @@ Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are
 | 2026-12-13 | AUTO scores + **FT tags** table; `sync_worklog.py scores` |
 | 2026-12-14 | full-FT k=3 done (strict 0.166); k=1 train + LoRA-k3 Optuna live |
 | 2026-12-14 | Chains refresh scores **and tag counts** after every FT/LoRA eval; README rewrite |
-| 2026-12-18 | GRPO pipeline upgrades (pipelined rollouts, finer format partials + Trackio scalars, greedy in-train eval, `pass@1`/`pass@k`/`pass^k`, EOS-first → `length_hit_rate`); re-running SmolLM2 LoRA k=1 (`mini2`) & Gemma LoRA k=0 `r=16 α=128` (`mini3`) |
+| 2026-12-18 | GRPO pipeline upgrades (pipelined rollouts, finer format partials + Trackio scalars, greedy in-train eval, `pass@1`/`pass@k`/`pass^k`, EOS-first → `length_hit_rate`, W&B-style Trackio chart sections); re-running SmolLM2 LoRA k=1 (`mini2`) & Gemma LoRA k=0 `r=16 α=128` (`mini3`) |
+| 2026-12-19 | Completed Gemma LoRA k=0 `r=16 α=128` (`0.0462`), SmolLM2 LoRA k=1 (`0.1676±0.0027`, 99.0% tags), SmolLM2 Full-FT k=0 `packing=false eff_bs=2` (`0.1653`, 97.4% tags), SmolLM2 LoRA k=0 `packing=false eff_bs=2` (`0.1835`, 96.6% tags); all Hub repos & `Mathy` dataset updated |
+| 2026-12-19 | Renamed SmolLM2 Hub repos to `mathy-smollm2-*` + namespaced `Mathy` dataset (`smollm2-*`/`gemma-*`); profiled GRPO (`10.35 s/step`); diagnosed `lr=2.607e-4` KL explosion/NaN crash at step `360/3736`; relaunched SmolLM2 LoRA GRPO k=0 with `lr=1.0e-5, beta=0.01` (`1 ep`, `eval_steps=250/256`, `sync.every_steps=20`) |
+| 2026-12-20 | Added `-k0` suffix to full-FT HF repos (`mathy-{smollm2,gemma}-sft-k0`) & filled all 12 Mathy HF model cards; added Trackio Trace latency/worker/usage + `log_completions_every_steps=10`; modularized sync into HTTPS versioned server + pure-stdlib worker agents (`0.07–0.17s` bg sync, `0.025–0.064s` swap) + direct LoRA snapshot (`0.085s`); switched GRPO → full 4/4 DAPO (Exp 5: `48.9%` zero-advantage batches in Exp 4); Exp 7 (`G=8, bs=4, ga=8`) peaked at **`0.2812`** (`step 875`, `100%` fmt/EOS); refactored `src/grpo/` into clean subpackages (`helpers/`, `logging/`, `rewards/`, `workers/rollouts/`); launched Exp 8 (`G=8, bs=4, ga=32`, `P=16` prompts/step, `467` steps/ep) |
+| 2026-12-21 | Simplified `src/eval/` (`lm-eval` + `inspect_ai`, deleted `run.py`/`artifacts.py`) and consolidated `src/grpo/workers/` (`17 → 5` files, pure-stdlib `adapter_https`); created branch `unsloth-colab` with self-contained `notebooks/grpo_dapo_unsloth_colab.ipynb` (Unsloth + colocated vLLM + Drive layout + `.env` loader + WandB `GroupedWandbCallback` + `k=8` train eval + final `inspect_ai`/`lm-eval` `pass@1`); verified **Exp 10** on Colab L4 (`6.62s/step`, **`~29×` faster** than Mac Minis, `11.74 GB` VRAM, step-50 `pass@1=0.1490 / pass@8=0.4367 / pass^8=0.0190`); wiped smoke artifacts and launched clean full-epoch **Exp 11** via `jupyter nbconvert --execute` |
 

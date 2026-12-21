@@ -5,7 +5,7 @@
 model_name: HuggingFaceTB/SmolLM2-360M-Instruct
 output_dir: outputs/sft-gsm8k-full-k3
 seed: 42
-hub_model_id: YuvrajSingh9886/mathy-sft
+hub_model_id: YuvrajSingh9886/mathy-smollm2-sft-k0
 after_sft: false
 tracking:
   backend: trackio
@@ -68,5 +68,5 @@ lora:
   - gate_proj
   - up_proj
   - down_proj
-  hub_model_id: YuvrajSingh9886/mathy-sft-lora
+  hub_model_id: YuvrajSingh9886/mathy-smollm2-sft-lora-k0
   tracking_project: mathy-sft-lora
