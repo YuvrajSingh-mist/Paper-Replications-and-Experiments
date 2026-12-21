@@ -2,6 +2,18 @@
 
 Fine-tuning and post-training runs: SFT, GRPO, DPO/ORPO variants, and whatever comes next.
 
+## Choose your branch
+
+| Where | Branch | Contents |
+| --- | --- | --- |
+| Mac / local GPU | `smollm-gsm8k` | Full post-training pipeline: `math/posttrain/src/`, `scripts/`, `configs/`, `run.sh`, `setup.sh`, `WORKLOG.md` (SFT, GRPO, evals). |
+| Google Colab | `unsloth-colab` | Only `math/posttrain/notebooks/grpo_dapo_unsloth_colab.ipynb` — self-contained Unsloth + vLLM GRPO/DAPO notebook (Drive + W&B + Inspect AI). |
+
+```bash
+git switch smollm-gsm8k     # work on Mac / local GPU
+git switch unsloth-colab    # open/upload the Colab notebook
+```
+
 ## What belongs here, and what doesn't
 
 The rest of this repo keeps one promise: one folder per paper, reimplemented. `Replications/DPO/`, `Replications/ORPO/` and `Replications/SimplePO/` hold up their end of that bargain.
