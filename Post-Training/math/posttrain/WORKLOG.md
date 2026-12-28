@@ -955,6 +955,18 @@ Rewards (`answer_reward` + `format_reward` in `src/grpo/rewards.py`), weighted i
 
 ## Methodological mistakes & lessons learned (SFT → GRPO)
 
+### 2026-12-28 — Incorrect SFT adapter initialization in Colab GRPO
+
+- **Mistake (assistant implementation choice):** merged the SFT LoRA into the base and added a fresh rank-16 GRPO adapter without asking. The intended experiment continues training the existing SFT rank-16 adapter.
+- **Effect:** the initial inference policy can match SFT, but the trainable parameterization differs. Two additive rank-16 updates can have combined rank up to 32 per targeted matrix, versus one rank-16 update when continuing the existing adapter. The original setup therefore was not a same-adapter continuation.
+- **Correction:** `unsloth-colab` commit `35194d1` loads the SFT adapter repository directly with Unsloth, removes the initial merge and `get_peft_model` call, and starts a new GRPO optimizer at `lr=1e-5`. It checks adapter checkpoint tensor equality (after dtype conversion), one adapter, rank/alpha/dropout, and that only LoRA parameters are trainable. Final export merging remains allowed after training.
+- **Preserved adapter settings:** `r=16`, `alpha=128`, `dropout=0.05`, same attention/MLP target projections. No GPU smoke has yet validated this loading path; do not report it as tested training.
+- **Dropout clarification:** the earlier statement that Unsloth requires zero dropout to work was too broad. Nonzero dropout is supported, though some fused LoRA paths require zero or depend on version-specific dropout support. Changing dropout from 0.05 to 0 changes training regularization, not the saved A/B tensors, adapter rank, or deterministic evaluation policy at the moment of the change. It can change subsequent gradients and learned weights. Do not silently change it for speed.
+- **Process:** discuss changes to adapter parameterization or training hyperparameters first. Always run a small GPU smoke (5 steps, early small Inspect eval, checkpoint, post-eval training, readable Trackio tables, and mounted-Drive output verification) before a full paid run. Preserve `MyDrive/posttrain/outputs/<RUN_NAME>/`; do not replace it with flat snapshot archives. The erroneous run was stopped; full rerun is pending Drive authorization and smoke validation.
+- **References:** [Unsloth dropout guidance](https://unsloth.ai/docs/get-started/fine-tuning-llms-guide/lora-hyperparameters-guide), [adapter-continuation correction](https://github.com/YuvrajSingh-mist/Paper-Replications-and-Experiments/commit/35194d1).
+
+
+
 Audit of completed SFT runs (`2026-12-18`) caught three comparability confounds that we are fixing before/during GRPO:
 
 1. **Not keeping LoRA `(r, α)` fixed across SFT arms:** Optuna picked `r=8, α=128` (`lr=1.570e-4`) for `sft-gemma-lora-gsm8k-full-k0`, whereas every other LoRA arm (`SmolLM2 k=0/1/3`, `Gemma k=1/3`) used `r=16, α=128` (`lr=2.607e-4`). Varying `(r, α)` changes both adapter capacity and `α/r` scaling (`16` vs `8`). Future LoRA arms (including GRPO) lock `r=16, α=128`.
