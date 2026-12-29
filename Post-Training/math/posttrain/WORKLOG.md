@@ -481,6 +481,18 @@ Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/`
 | LoRA (`r=16, α=128`) | 1 | **0.1112±0.0022** | 0.0662±0.0016 | 85.5±0.6% | 85.5±0.6% | 99.6±0.0% | 6.8±0.5% |
 | LoRA (`r=16, α=128`) | 3 | 0.1001±0.0015 | 0.0200±0.0024 | **99.8±0.0%** | 99.8±0.0% | 99.8±0.0% | 0.0±0.0% |
 
+### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
+
+| Arm | k | Eval Mode | strict / `pass@1` | `pass@8` | `pass^8` | Proper tags | Exact tags | Any tag | Unclosed | No tags |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **GRPO/DAPO LoRA** (`final/`) | **0** | Greedy (`hf/`, `T=0.0`) | **0.2092** (`0.2085` tag-strict) | — | — | **96.6%** | **96.6%** | **100.0%** | 3.4% | 0.0% |
+| **GRPO/DAPO LoRA** (`final/`) | **0** | Greedy (`vllm/`, `T=0.0`) | **0.2168** | — | — | — | — | — | — | — |
+| **GRPO/DAPO LoRA** (`final/`) | **0** | Sampled `k=8` (`hf/`, `T=0.7, seed=42`) | 0.1454 (`0.1454` strict_tag) | 0.4337 | 0.0159 | — | — | — | — | — |
+| **GRPO/DAPO LoRA** (`final/`) | **0** | Sampled `k=8` (`vllm/`, `T=0.7, seed=42`) | 0.1446 (`0.1446` strict_tag) | 0.4344 | 0.0212 | — | — | — | — | — |
+| **GRPO/DAPO LoRA** (`ckpt-600`, peak) | **0** | Live `k=8` (`unsloth_live`, `T=0.7`) | **0.1620** (`0.1619` strict_tag) | **0.4769** | 0.0197 | — | — | — | — | — |
+
+_Final `k=0` tag counts verified directly from `inspect_pass1/*.eval` (`status=success`, `n=1319`): proper `1274/1319`, exact `1274/1319`, any_tag `1319/1319`, unclosed `45/1319`, no_tags `0/1319`._
+
 ### Locked eval design (2026-12-13)
 
 **Thesis:** stacking more few-shot demos to “teach” the tag format defeats the point of fine-tuning. SFT (full / LoRA) should internalize `<reasoning>`/`<answer>` so that **after GRPO**, the format reward is already satisfied and GRPO can focus on **correct answers inside that structure**. Any “brownie points” from SFT on GSM8K accuracy at the structure floor (k=0) are a bonus — not a substitute for GRPO.
@@ -515,7 +527,8 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 | **LoRA k=1** | **1** | **0.1676±0.0027** | **0.1676±0.0027** | **99.0±0.3%** |
 | **LoRA k=3** | **3** | **0.1706±0.0023** | **0.1706±0.0023** | **99.9±0.1%** |
 | GRPO full-FT | 0 | — | — | — |
-| GRPO LoRA | 0 | — | — | — |
+| **GRPO/DAPO LoRA k=0** (`final/`, Inspect greedy `hf/`) | **0** | **0.2092** (`20.85%` tag-strict) | — | **96.6%** |
+| GRPO/DAPO LoRA k=1 | 1 | *in flight* | — | — |
 
 _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
 
