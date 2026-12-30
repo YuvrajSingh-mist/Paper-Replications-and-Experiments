@@ -470,16 +470,21 @@ Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/`
 
 **Read:** Unlike SmolLM2 (`92.6%` tags at `k=5`), Gemma-3-270m-it barely follows `<reasoning>`/`<answer>` from demos alone (**`4.1%` proper tags**, `36.6%` unclosed at `k=5`; `strict=0.0035`). `flex` peaks at `k=1` (`0.0975`) and **drops back to `0.0680` at `k=5`**. SFT (`0.1064–0.1112` strict at `k=1`) gives a **`30–32×` strict jump** over best base `k=5`.
 
-### Gemma-3-270m-it SFT — Scores & Tag Rates (`n=1319`, greedy, `bfloat16`, seeds `{7, 42, 1234}`)
+### Gemma-3-270m-it — Unified Inspect AI `eval-k=0` (`n=1319`, `hf/`, `bfloat16`, greedy `do_sample=False`, `max_tokens=1024`)
 
-| Arm | k | strict (`<answer>`) | flex (any #) | Proper tags | `<reasoning>` | `<answer>` | Closed w/o open |
+Replaced earlier `lm-eval` (`k=0..5`) numbers with a single question-only (`eval-k=0`, zero demo variance) Inspect AI `hf/` `bfloat16` benchmark matching training precision. LoRA adapters merged `fp32 → bf16`.
+
+| Arm | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Proper tags | Exact tags | Unclosed | No tags |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Full-FT | 0 | 0.0660±0.0000 | 0.0667±0.0000 | 84.1±0.0% | 84.1±0.0% | 84.2±0.0% | 0.0±0.0% |
-| Full-FT | 1 | 0.1064±0.0063 | **0.1066±0.0064** | 98.6±0.4% | 98.6±0.4% | 98.6±0.4% | 0.0±0.0% |
-| Full-FT | 3 | 0.0983±0.0022 | 0.0983±0.0022 | 99.6±0.2% | 99.6±0.2% | 99.6±0.2% | 0.0±0.0% |
-| LoRA (`r=16, α=128`) | 0 | 0.0462±0.0000 | 0.0288±0.0000 | 14.3±0.0% | 14.3±0.0% | 90.7±0.0% | 76.2±0.0% |
-| LoRA (`r=16, α=128`) | 1 | **0.1112±0.0022** | 0.0662±0.0016 | 85.5±0.6% | 85.5±0.6% | 99.6±0.0% | 6.8±0.5% |
-| LoRA (`r=16, α=128`) | 3 | 0.1001±0.0015 | 0.0200±0.0024 | **99.8±0.0%** | 99.8±0.0% | 99.8±0.0% | 0.0±0.0% |
+| Base (`gemma-3-270m-it`) | — | 0.0849 | 0.0000 | 0.00% | 0.00% | 0.00% | 100.00% |
+| Full-FT (`mathy-gemma-sft-k0`) | 0 | 0.0569 | 0.0569 | 84.00% | 0.00% | 16.00% | 0.00% |
+| **Full-FT (`mathy-gemma-sft-k1`)** | **1** | **0.1008** | **0.1008** | **99.32%** | 0.00% | 0.68% | 0.00% |
+| Full-FT (`mathy-gemma-sft-k3`) | 3 | 0.0895 | 0.0895 | **99.92%** | 0.00% | 0.08% | 0.00% |
+| LoRA (`mathy-gemma-sft-lora-k0`) | 0 | 0.0644 | 0.0644 | 13.95% | 0.00% | 81.35% | 4.70% |
+| LoRA (`mathy-gemma-sft-lora-k1`) | 1 | 0.1001 | 0.1001 | 94.39% | 0.00% | 5.61% | 0.00% |
+| LoRA (`mathy-gemma-sft-lora-k3`) | 3 | 0.0948 | 0.0948 | 99.85% | 0.08% | 0.15% | 0.00% |
+
+_Runner: `src/eval/gsm8k_inspect.py` (replaces `lm-eval`). Local logs: `outputs/inspect_eval_hf_bf16_k0/gemma-*/summary.json`._
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
@@ -513,21 +518,20 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 <!-- AUTO:GSM8K_SCORES -->
 
-### GSM8K scores (k=0 / k=1 / k=3)
+### GSM8K scores — SmolLM2 Unified Inspect AI `eval-k=0` (`n=1319`, `hf/`, `bfloat16`, greedy `do_sample=False`, `max_tokens=1024`)
 
-| Model | k | strict mean±std | flex mean±std | proper tags % |
-| --- | ---: | ---: | ---: | ---: |
-| Base Instruct | 0 | — | — | — |
-| Base Instruct | 1 | — | — | — |
-| Base Instruct | 3 | — | — | — |
-| **SFT full-FT @512** (`final/`) | **0** | **0.1653±0.0000** | **0.1653±0.0000** | **97.4±0.0%** |
-| **SFT LoRA @512** (`final/`) | **0** | **0.1835±0.0000** | **0.1835±0.0000** | **96.6±0.0%** |
-| **full-FT k=0** | **0** | **0.1653±0.0000** | **0.1653±0.0000** | **97.4±0.0%** |
-| **full-FT k=1** | **1** | **0.1825±0.0031** | **0.1825±0.0031** | **99.2±0.2%** |
-| **LoRA k=1** | **1** | **0.1676±0.0027** | **0.1676±0.0027** | **99.0±0.3%** |
-| **LoRA k=3** | **3** | **0.1706±0.0023** | **0.1706±0.0023** | **99.9±0.1%** |
-| GRPO full-FT | 0 | — | — | — |
-| **GRPO/DAPO LoRA k=0** (`final/`, Inspect greedy `hf/`) | **0** | **0.2092** (`20.85%` tag-strict) | — | **96.6%** |
+Replaced earlier `lm-eval` (`float16`, mixed `eval-k`) numbers with a single question-only (`eval-k=0`, zero demo variance) Inspect AI `hf/` `bfloat16` benchmark matching training precision. Note: switched off `vllm-metal 0.35.0` after catching a `-4.78 pt` regression on `smollm2-sft-lora-k0` (`0.1357` vs `0.1751` `hf/ bf16` / `0.1835` `lm-eval fp16`). LoRA adapters merged `fp32 → bf16`.
+
+| Model | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Proper tags | Exact tags | Unclosed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base (`SmolLM2-360M-Instruct`) | — | 0.0826 | 0.0000 | 0.00% | 0.00% | 0.00% |
+| Full-FT (`mathy-smollm2-sft-k0`) | 0 | 0.1668 | 0.1660 | 97.35% | 97.35% | 2.65% |
+| Full-FT (`mathy-smollm2-sft-k1`) | 1 | 0.1804 | 0.1804 | 99.47% | 99.47% | 0.53% |
+| Full-FT (`mathy-smollm2-sft-k3`) | 3 | 0.1592 | 0.1592 | 99.55% | 99.55% | 0.45% |
+| LoRA (`mathy-smollm2-sft-lora-k0`) | 0 | 0.1751 | 0.1751 | 96.82% | 96.82% | 3.18% |
+| **LoRA (`mathy-smollm2-sft-lora-k1`)** | **1** | **0.1820** | **0.1820** | **99.70%** | **99.70%** | **0.30%** |
+| LoRA (`mathy-smollm2-sft-lora-k3`) | 3 | 0.1774 | 0.1774 | **100.00%** | **100.00%** | **0.00%** |
+| **GRPO/DAPO LoRA k=0** (`final/`, Inspect greedy `hf/`) | **0** | **0.2092** (`20.85%` tag-strict) | — | **96.6%** | — | — |
 | GRPO/DAPO LoRA k=1 | 1 | *in flight* | — | — |
 
 _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
