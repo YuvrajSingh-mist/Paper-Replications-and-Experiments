@@ -60,6 +60,74 @@ SMOLLM_TRAINING_CHAT_TEMPLATE = (
     "{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}"
 )
 
+GEMMA_TRAINING_CHAT_TEMPLATE = (
+    "{{ bos_token }}"
+    "{%- if messages[0]['role'] == 'system' -%}"
+    "{%- if messages[0]['content'] is string -%}"
+    "{%- set first_user_prefix = messages[0]['content'] + '\n\n' -%}"
+    "{%- else -%}"
+    "{%- set first_user_prefix = messages[0]['content'][0]['text'] + '\n\n' -%}"
+    "{%- endif -%}"
+    "{%- set loop_messages = messages[1:] -%}"
+    "{%- else -%}"
+    "{%- set first_user_prefix = '' -%}"
+    "{%- set loop_messages = messages -%}"
+    "{%- endif -%}"
+    "{%- for message in loop_messages -%}"
+    "{%- if (message['role'] == 'user') != (loop.index0 % 2 == 0) -%}"
+    "{{ raise_exception('Conversation roles must alternate user/assistant/user/assistant/...') }}"
+    "{%- endif -%}"
+    "{%- if message['role'] == 'assistant' -%}"
+    "{{ '<start_of_turn>model\n' }}"
+    "{% generation %}"
+    "{%- if message['content'] is string -%}"
+    "{{ message['content'] | trim }}"
+    "{%- elif message['content'] is iterable -%}"
+    "{%- for item in message['content'] -%}"
+    "{%- if item['type'] == 'image' -%}{{ '<start_of_image>' }}"
+    "{%- elif item['type'] == 'text' -%}{{ item['text'] | trim }}{%- endif -%}"
+    "{%- endfor -%}"
+    "{%- else -%}"
+    "{{ raise_exception('Invalid content type') }}"
+    "{%- endif -%}"
+    "{{ '<end_of_turn>\n' }}"
+    "{% endgeneration %}"
+    "{%- else -%}"
+    "{{ '<start_of_turn>' + message['role'] + '\n' + (first_user_prefix if loop.first else '') }}"
+    "{%- if message['content'] is string -%}"
+    "{{ message['content'] | trim }}"
+    "{%- elif message['content'] is iterable -%}"
+    "{%- for item in message['content'] -%}"
+    "{%- if item['type'] == 'image' -%}{{ '<start_of_image>' }}"
+    "{%- elif item['type'] == 'text' -%}{{ item['text'] | trim }}{%- endif -%}"
+    "{%- endfor -%}"
+    "{%- else -%}"
+    "{{ raise_exception('Invalid content type') }}"
+    "{%- endif -%}"
+    "{{ '<end_of_turn>\n' }}"
+    "{%- endif -%}"
+    "{%- endfor -%}"
+    "{%- if add_generation_prompt -%}{{ '<start_of_turn>model\n' }}{%- endif -%}"
+)
+
+
+def _patch_chat_template_for_assistant_only_loss(tokenizer: Any, model_name: str) -> None:
+    """Ensure tokenizer.chat_template has {% generation %} markers using the model's OWN turn tokens."""
+    tmpl = tokenizer.chat_template or ""
+    if has_generation_markers(tmpl):
+        return
+    if "<start_of_turn>" in tmpl and "<end_of_turn>" in tmpl:
+        tokenizer.chat_template = GEMMA_TRAINING_CHAT_TEMPLATE
+        logger.info("patched Gemma chat_template with {%% generation %%} preserving <start_of_turn>/<end_of_turn>")
+    elif "<|im_start|>" in tmpl and "<|im_end|>" in tmpl:
+        tokenizer.chat_template = SMOLLM_TRAINING_CHAT_TEMPLATE
+        logger.info("patched SmolLM/ChatML chat_template with {%% generation %%} preserving <|im_start|>/<|im_end|>")
+    else:
+        raise ValueError(
+            f"Refusing to overwrite unknown chat_template for {model_name!r} with SmolLM2's template. "
+            "Add a model-specific {% generation %} template or use prompt-completion format."
+        )
+
 
 def train_from_config(
     cfg: dict[str, Any],
@@ -110,9 +178,7 @@ def train_from_config(
 
     t_preview = cfg.get("train") or {}
     if bool(t_preview.get("assistant_only_loss", True)):
-        if not has_generation_markers(tokenizer.chat_template or ""):
-            tokenizer.chat_template = SMOLLM_TRAINING_CHAT_TEMPLATE
-            logger.info("patched chat_template with {% generation %} for assistant_only_loss")
+        _patch_chat_template_for_assistant_only_loss(tokenizer, cfg["model_name"])
 
     use_bf16 = bool((cfg.get("train") or {}).get("bf16", False))
     dtype = pick_torch_dtype(bf16=use_bf16)
