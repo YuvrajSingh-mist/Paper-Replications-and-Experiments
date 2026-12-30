@@ -18,7 +18,7 @@ from typing import Any
 import torch
 import wandb
 from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer, EarlyStoppingCallback, TrainerCallback
+from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from transformers.trainer_utils import get_last_checkpoint
 from trl import SFTConfig, SFTTrainer
 from trl.chat_template_utils import has_generation_markers
@@ -127,6 +127,109 @@ def _patch_chat_template_for_assistant_only_loss(tokenizer: Any, model_name: str
             f"Refusing to overwrite unknown chat_template for {model_name!r} with SmolLM2's template. "
             "Add a model-specific {% generation %} template or use prompt-completion format."
         )
+
+
+class MultiRuleEarlyStoppingCallback(TrainerCallback):
+    """Stop when eval_loss fails to improve OR generalization gap widens, for ``patience`` evals."""
+
+    def __init__(
+        self,
+        patience: int = 2,
+        eval_loss_threshold: float = 0.0,
+        gap_threshold: float = 0.0,
+    ) -> None:
+        self.patience = int(patience)
+        self.eval_loss_threshold = float(eval_loss_threshold)
+        self.gap_threshold = float(gap_threshold)
+        self.best_eval_loss: float | None = None
+        self.prev_gap: float | None = None
+        self.prev_train_loss: float | None = None
+        self.eval_bad_count = 0
+        self.gap_bad_count = 0
+
+    def _latest_train_loss(self, state: Any) -> float | None:
+        for entry in reversed(getattr(state, "log_history", []) or []):
+            if "loss" in entry:
+                try:
+                    return float(entry["loss"])
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    def on_evaluate(
+        self,
+        args: Any,
+        state: Any,
+        control: Any,
+        metrics: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if not metrics or "eval_loss" not in metrics:
+            return
+        eval_loss = float(metrics["eval_loss"])
+        train_loss = self._latest_train_loss(state)
+        gap = (eval_loss - train_loss) if train_loss is not None else None
+
+        if self.best_eval_loss is None or eval_loss < self.best_eval_loss - self.eval_loss_threshold:
+            self.best_eval_loss = eval_loss
+            self.eval_bad_count = 0
+        else:
+            self.eval_bad_count += 1
+
+        gap_widened = False
+        if (
+            gap is not None
+            and self.prev_gap is not None
+            and self.prev_train_loss is not None
+            and train_loss is not None
+        ):
+            if (
+                gap > self.prev_gap + self.gap_threshold
+                and train_loss < self.prev_train_loss
+                and self.eval_bad_count > 0
+            ):
+                self.gap_bad_count += 1
+                gap_widened = True
+            else:
+                self.gap_bad_count = 0
+
+        if gap is not None:
+            self.prev_gap = gap
+        if train_loss is not None:
+            self.prev_train_loss = train_loss
+
+        triggered: list[str] = []
+        if self.eval_bad_count >= self.patience:
+            triggered.append(
+                f"eval_loss={eval_loss:.4f} did not improve below best={self.best_eval_loss:.4f} "
+                f"for {self.eval_bad_count} evals"
+            )
+        if self.gap_bad_count >= self.patience:
+            triggered.append(
+                f"gap={gap:.4f} widened while train_loss={train_loss:.4f} fell "
+                f"for {self.gap_bad_count} evals"
+            )
+
+        logger.info(
+            "early_stop_check step=%s eval_loss=%.4f train_loss=%s gap=%s "
+            "eval_bad=%d/%d gap_bad=%d/%d gap_widened=%s",
+            getattr(state, "global_step", "?"),
+            eval_loss,
+            f"{train_loss:.4f}" if train_loss is not None else "n/a",
+            f"{gap:.4f}" if gap is not None else "n/a",
+            self.eval_bad_count,
+            self.patience,
+            self.gap_bad_count,
+            self.patience,
+            gap_widened,
+        )
+        if triggered:
+            logger.info(
+                "early_stop TRIGGERED at step=%s: %s",
+                getattr(state, "global_step", "?"),
+                "; ".join(triggered),
+            )
+            control.should_training_stop = True
 
 
 def train_from_config(
@@ -319,6 +422,11 @@ def train_from_config(
     patience_raw = t.get("early_stopping_patience")
     use_early_stop = patience_raw is not None and has_eval and save_model
 
+    resolved_eval_steps = int(t.get("eval_steps", 100)) if has_eval and eval_strategy == "steps" else None
+    resolved_save_steps = int(t.get("save_steps", resolved_eval_steps or 100))
+    if load_best and eval_strategy == "steps" and resolved_eval_steps is not None:
+        resolved_save_steps = resolved_eval_steps
+
     sft_kwargs: dict[str, Any] = dict(
         output_dir=str(out),
         run_name=resolved_run_name,
@@ -335,9 +443,9 @@ def train_from_config(
         logging_steps=int(t.get("logging_steps", 5)),
         logging_first_step=bool(t.get("logging_first_step", True)),
         log_level=str(t.get("log_level", "info")),
-        save_steps=int(t.get("save_steps", 200)),
+        save_steps=resolved_save_steps,
         eval_strategy=eval_strategy,
-        eval_steps=int(t.get("eval_steps", 200)) if has_eval and eval_strategy == "steps" else None,
+        eval_steps=resolved_eval_steps,
         bf16=bool(t.get("bf16", False)),
         fp16=bool(t.get("fp16", False)),
         max_length=int(t.get("max_length", 1024)),
@@ -388,9 +496,10 @@ def train_from_config(
     # Skip early stop when save_model=False (Optuna) — HF still requires metric_for_best_model.
     if use_early_stop:
         trainer.add_callback(
-            EarlyStoppingCallback(
-                early_stopping_patience=int(patience_raw),
-                early_stopping_threshold=float(t.get("early_stopping_threshold", 0.0)),
+            MultiRuleEarlyStoppingCallback(
+                patience=int(patience_raw),
+                eval_loss_threshold=float(t.get("early_stopping_threshold", 0.0)),
+                gap_threshold=float(t.get("early_stopping_gap_threshold", 0.0)),
             )
         )
     for cb in extra_callbacks or []:
