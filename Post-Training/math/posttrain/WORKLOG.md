@@ -1067,3 +1067,16 @@ Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are
 - **EOS truncation (`k=0`):** **`99.23%` hit EOS** cleanly under `512` (mean `0.77%` clipped, avg len `136.7` tok).
 - **Lengths matching SFT:** `MAX_COMPLETION_LENGTH=512` for all `k`; `MAX_SEQ_LENGTH=1024` for `k=1` (`512+512`); **`MAX_EVAL_TOKENS=1024`** for **all** evals across all `k` (vLLM `max_seq_length=1536`).
 - **Simple, paired seeding (no multi-seed loops):** train uses `FEWSHOT_SEED=7` (exact match to SFT `k=1` demos); mid-run eval uses `FEWSHOT_SEED=7` + `EVAL_SEED=42` (`epoch=0..7`); final eval uses **`EVAL_FEWSHOT_SEED=42`** for **1** greedy pass + **1** `Epochs(8)` pass (`EVAL_SEED=42`, `epoch=0..7`).
+
+### GRPO/DAPO `k=1` Results (`2026-12-30`, `unsloth-colab` `a1fafed`)
+- **Run:** `smollm2-grpo-dapo-k1-lr1e-5-bs16-ga4-g8-drop005-seed42-20261229T142333Z` (`934/934` steps, `1.0` ep, `train_loss=0.0828`, peak VRAM `12.33 GB`, **`99.52%` EOS hit rate**). Resumed seamlessly across Colab A100/L4 preemptions using `checkpoint-50..900` + safe SQLite Trackio DB backup (`RESUME_FROM_CHECKPOINT=True` committed as `a1fafed`).
+- **Final evals (`unsloth_live`, `EVAL_FEWSHOT_SEED=42`, `EVAL_SEED=42`, `max_tokens=1024`, `n=1,319`):**
+  - **Greedy (`T=0.0`):** `pass@1 = 0.1903` (`strict_tag = 0.1903`, `100.0%` exact tag compliance).
+  - **Sampled `k=8` (`T=0.7`):** `pass@1 = 0.1762` (`strict_tag = 0.1759`), `pass@8 = 0.4640`, `pass^8 = 0.0296` *(vs `k=0` sampled: `+3.08 pts pass@1`, `+3.03 pts pass@8`, nearly `2× pass^8`)*.
+- **Mid-run peaks (`FEWSHOT_SEED=7`, `k=8`, `n=1,319`):** `step-650` `pass@1=0.1721`, `step-900` `pass@8=0.4776`, `step-934` `pass^8=0.0318`.
+- **Hub:** [`mathy-smollm2-grpo-lora-k1`](https://huggingface.co/YuvrajSingh9886/mathy-smollm2-grpo-lora-k1) · [`Mathy/grpo/smollm2-lora-k1`](https://huggingface.co/datasets/YuvrajSingh9886/Mathy/tree/main/grpo/smollm2-lora-k1) (deduped `metrics.jsonl` `934` rows, all `.eval`s, logs, `trackio_data/`).
+
+### `k=3` Launch & Concurrency Benchmark (`2026-12-30`, `unsloth-colab` `ba514d0`)
+- **L4 `max_connections` sweep (`PROMPT_TOK_LEN=792`, `max_model_len=2560`, `gpu_mem_util=0.55`, `max_tokens=1024`, `N=512`):** `64 → 7.17s (6,699 tok/s)`, `128 → 7.21s (6,278 tok/s)`, **`256 → 4.62s (10,049 tok/s, 1.55×)`**, `512 → 4.94s (9,431 tok/s)`. Locked **`EVAL_MAX_CONNECTIONS=256`** while keeping eval schedule/setup identical.
+- **Prompt fit (`n=7,473`, `seed=7`):** `k=3` mean `747.9`, p95 `962`, p99 `1,083`, max `1,372` (`0` > `1,536`). Locked `MAX_PROMPT_LENGTH=1536`, `MAX_COMPLETION_LENGTH=512`, `MAX_SEQ_LENGTH=2048` (matches SFT `k=3`), `MAX_EVAL_TOKENS=1024` (vLLM `max_seq_length=2560`).
+- **Launched:** `smollm2-grpo-dapo-k3-lr1e-5-bs16-ga4-g8-drop005-seed42-20261230T034000Z` continuing `YuvrajSingh9886/mathy-smollm2-sft-lora-k3` → `YuvrajSingh9886/mathy-smollm2-grpo-lora-k3`.
