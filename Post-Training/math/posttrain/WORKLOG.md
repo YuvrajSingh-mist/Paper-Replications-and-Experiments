@@ -474,17 +474,17 @@ Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/`
 
 Replaced earlier `lm-eval` (`k=0..5`) numbers with a single question-only (`eval-k=0`, zero demo variance) Inspect AI `hf/` `bfloat16` benchmark matching training precision. LoRA adapters merged `fp32 → bf16`.
 
-| Arm | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Proper tags | Exact tags | Unclosed | No tags |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Base (`gemma-3-270m-it`) | — | 0.0849 | 0.0000 | 0.00% | 0.00% | 0.00% | 100.00% |
-| Full-FT (`mathy-gemma-sft-k0`) | 0 | 0.0569 | 0.0569 | 84.00% | 0.00% | 16.00% | 0.00% |
-| **Full-FT (`mathy-gemma-sft-k1`)** | **1** | **0.1008** | **0.1008** | **99.32%** | 0.00% | 0.68% | 0.00% |
-| Full-FT (`mathy-gemma-sft-k3`) | 3 | 0.0895 | 0.0895 | **99.92%** | 0.00% | 0.08% | 0.00% |
-| LoRA (`mathy-gemma-sft-lora-k0`) | 0 | 0.0644 | 0.0644 | 13.95% | 0.00% | 81.35% | 4.70% |
-| LoRA (`mathy-gemma-sft-lora-k1`) | 1 | 0.1001 | 0.1001 | 94.39% | 0.00% | 5.61% | 0.00% |
-| LoRA (`mathy-gemma-sft-lora-k3`) | 3 | 0.0948 | 0.0948 | 99.85% | 0.08% | 0.15% | 0.00% |
+| Arm | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Exact tags | Unclosed | No tags |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base (`gemma-3-270m-it`) | — | 0.0849 | 0.0000 | 0.00% | 0.00% | 100.00% |
+| Full-FT (`mathy-gemma-sft-k0`) | 0 | 0.0569 | 0.0569 | 0.00% | 16.00% | 0.00% |
+| **Full-FT (`mathy-gemma-sft-k1`)** | **1** | **0.1008** | **0.1008** | 0.00% | 0.68% | 0.00% |
+| Full-FT (`mathy-gemma-sft-k3`) | 3 | 0.0895 | 0.0895 | 0.00% | 0.08% | 0.00% |
+| LoRA (`mathy-gemma-sft-lora-k0`) | 0 | 0.0644 | 0.0644 | 0.00% | 81.35% | 4.70% |
+| LoRA (`mathy-gemma-sft-lora-k1`) | 1 | 0.1001 | 0.1001 | 0.00% | 5.61% | 0.00% |
+| LoRA (`mathy-gemma-sft-lora-k3`) | 3 | 0.0948 | 0.0948 | 0.08% | 0.15% | 0.00% |
 
-_Runner: `src/eval/gsm8k_inspect.py` (replaces `lm-eval`). Local logs: `outputs/inspect_eval_hf_bf16_k0/gemma-*/summary.json`._
+_Runner: `src/eval/gsm8k_inspect.py` (replaces `lm-eval`). Local logs: `outputs/inspect_eval_hf_bf16_k0/gemma-*/summary.json`. **`exact_pct` is now the primary tag metric** (`^<reasoning>...</reasoning><answer>...</answer>$` — dropped `proper_pct` because it ignored looping past `</answer>`)._
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
@@ -522,16 +522,16 @@ Compare narrative: **Base k=2 / k=3** (prompt demos) vs **SFT/LoRA/GRPO k=0** (w
 
 Replaced earlier `lm-eval` (`float16`, mixed `eval-k`) numbers with a single question-only (`eval-k=0`, zero demo variance) Inspect AI `hf/` `bfloat16` benchmark matching training precision. Note: switched off `vllm-metal 0.35.0` after catching a `-4.78 pt` regression on `smollm2-sft-lora-k0` (`0.1357` vs `0.1751` `hf/ bf16` / `0.1835` `lm-eval fp16`). LoRA adapters merged `fp32 → bf16`.
 
-| Model | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Proper tags | Exact tags | Unclosed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Base (`SmolLM2-360M-Instruct`) | — | 0.0826 | 0.0000 | 0.00% | 0.00% | 0.00% |
-| Full-FT (`mathy-smollm2-sft-k0`) | 0 | 0.1668 | 0.1660 | 97.35% | 97.35% | 2.65% |
-| Full-FT (`mathy-smollm2-sft-k1`) | 1 | 0.1804 | 0.1804 | 99.47% | 99.47% | 0.53% |
-| Full-FT (`mathy-smollm2-sft-k3`) | 3 | 0.1592 | 0.1592 | 99.55% | 99.55% | 0.45% |
-| LoRA (`mathy-smollm2-sft-lora-k0`) | 0 | 0.1751 | 0.1751 | 96.82% | 96.82% | 3.18% |
-| **LoRA (`mathy-smollm2-sft-lora-k1`)** | **1** | **0.1820** | **0.1820** | **99.70%** | **99.70%** | **0.30%** |
-| LoRA (`mathy-smollm2-sft-lora-k3`) | 3 | 0.1774 | 0.1774 | **100.00%** | **100.00%** | **0.00%** |
-| **GRPO/DAPO LoRA k=0** (`final/`, Inspect greedy `hf/`) | **0** | **0.2092** (`20.85%` tag-strict) | — | **96.6%** | — | — |
+| Model | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Exact tags | Unclosed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base (`SmolLM2-360M-Instruct`) | — | 0.0826 | 0.0000 | 0.00% | 0.00% |
+| Full-FT (`mathy-smollm2-sft-k0`) | 0 | 0.1668 | 0.1660 | 97.35% | 2.65% |
+| Full-FT (`mathy-smollm2-sft-k1`) | 1 | 0.1804 | 0.1804 | 99.47% | 0.53% |
+| Full-FT (`mathy-smollm2-sft-k3`) | 3 | 0.1592 | 0.1592 | 99.55% | 0.45% |
+| LoRA (`mathy-smollm2-sft-lora-k0`) | 0 | 0.1751 | 0.1751 | 96.82% | 3.18% |
+| **LoRA (`mathy-smollm2-sft-lora-k1`)** | **1** | **0.1820** | **0.1820** | **99.70%** | **0.30%** |
+| LoRA (`mathy-smollm2-sft-lora-k3`) | 3 | 0.1774 | 0.1774 | **100.00%** | **0.00%** |
+| **GRPO/DAPO LoRA k=0** (`final/`, Inspect greedy `hf/`) | **0** | **0.2092** (`20.85%` tag-strict) | — | **96.6%** | — |
 | GRPO/DAPO LoRA k=1 | 1 | *in flight* | — | — |
 
 _Auto-synced from verified `results_*.json` · seeds [7, 42, 1234]_
@@ -1101,4 +1101,6 @@ Stopped SmolLM2 `k=3` GRPO/DAPO at step `7` after `train` reward hit **`0.9834`*
 | Gemma Full-FT | 3 | **`0.0285`** | `0.2652` | **`+0.2367`** | **`0.0606`** | **Memorized** |
 
 - **Future SFT fix:** rotate demos deterministically per `(epoch, row)` (e.g. `f"{seed}:{epoch}:{i}"`, since any static prefix repeated across epochs fingerprints training rows) + `load_best_model_at_end=True`.
-- **Next:** all three **Gemma LoRA (`k=0, 1, 3`)** checkpoints are clean and safe for GRPO/DAPO; launching Gemma LoRA `k=0` (`c9b9222`, patches local `base_model_name_or_path` to `google/gemma-3-270m-it` before loading).
+- **Next:** all three **Gemma LoRA (`k=0, 1, 3`)** checkpoints have healthy loss curves, **but** launching Gemma LoRA `k=0` GRPO/DAPO on Colab L4 hit `clipped_ratio=1.0`, `loss=0.0`, `grad_norm=0.0` at step 4 (stopped immediately at `0.00/hr`, `91.15 CU` remaining).
+- **Root cause (`src/sft/train.py:112-115`):** Gemma-3's chat template lacked Jinja `{% generation %}` markers, so `src/sft/train.py` silently overwrote it with `SMOLLM_TRAINING_CHAT_TEMPLATE` (`<|im_start|>` / `<|im_end|>`). Both Gemma Full-FT and LoRA were trained to emit `<|im_end|>` (not in Gemma's vocab) instead of `<end_of_turn>` (`106`), causing **100% infinite looping past `</answer>`** (`exact_pct = 0.00%` on all 6 Gemma SFT/LoRA models vs `96.82–100.00%` on SmolLM2).
+- **Metric fix:** removed `proper_pct` from `src/eval/gsm8k_inspect.py` and `WORKLOG.md`; **`exact_pct`** (full-output anchored regex `^<reasoning>...</reasoning><answer>...</answer>$`) is now the primary tag-compliance metric.

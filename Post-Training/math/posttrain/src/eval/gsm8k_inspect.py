@@ -141,8 +141,6 @@ def _compute_tag_stats(eval_log) -> dict[str, float]:
         has_r = bool(_REASONING_TAG_RE.search(txt))
         has_a = bool(_ANSWER_TAG_RE.search(txt))
         has_any = bool(re.search(r"</?(reasoning|answer)>", txt, re.IGNORECASE))
-        if has_r and has_a:
-            proper += 1
         if _EXACT_FORMAT_RE.match(txt):
             exact += 1
         if has_any:
@@ -153,7 +151,6 @@ def _compute_tag_stats(eval_log) -> dict[str, float]:
             no_tags += 1
     return {
         "n": n,
-        "proper_pct": round(100.0 * proper / n, 2),
         "exact_pct": round(100.0 * exact / n, 2),
         "any_tag_pct": round(100.0 * any_tag / n, 2),
         "unclosed_pct": round(100.0 * unclosed / n, 2),
@@ -274,7 +271,7 @@ def main() -> None:
         print(
             f"[{args.slug}] greedy done in {summary['greedy_sec']}s: "
             f"pass@1={summary['greedy']['pass@1']:.4f} strict={summary['greedy']['strict_tag']:.4f} "
-            f"proper={summary['tags'].get('proper_pct')}%",
+            f"exact={summary['tags'].get('exact_pct')}%",
             flush=True,
         )
 
