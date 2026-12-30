@@ -1084,3 +1084,21 @@ Full day-by-day noise lived here; trimmed 2026-12-14. Score/tag tables above are
 - **L4 `max_connections` sweep (`PROMPT_TOK_LEN=792`, `max_model_len=2560`, `gpu_mem_util=0.55`, `max_tokens=1024`, `N=512`):** `64 → 7.17s (6,699 tok/s)`, `128 → 7.21s (6,278 tok/s)`, **`256 → 4.62s (10,049 tok/s, 1.55×)`**, `512 → 4.94s (9,431 tok/s)`. Locked **`EVAL_MAX_CONNECTIONS=256`** while keeping eval schedule/setup identical.
 - **Prompt fit (`n=7,473`, `seed=7`):** `k=3` mean `747.9`, p95 `962`, p99 `1,083`, max `1,372` (`0` > `1,536`). Locked `MAX_PROMPT_LENGTH=1536`, `MAX_COMPLETION_LENGTH=512`, `MAX_SEQ_LENGTH=2048` (matches SFT `k=3`), `MAX_EVAL_TOKENS=1024` (vLLM `max_seq_length=2560`).
 - **Launched:** `smollm2-grpo-dapo-k3-lr1e-5-bs16-ga4-g8-drop005-seed42-20261230T034000Z` continuing `YuvrajSingh9886/mathy-smollm2-sft-lora-k3` → `YuvrajSingh9886/mathy-smollm2-grpo-lora-k3`.
+
+### SFT Overfitting Diagnostic — SmolLM2 vs Gemma (`2026-12-31`)
+Stopped SmolLM2 `k=3` GRPO/DAPO at step `7` after `train` reward hit **`0.9834`** vs **`0.1706`** on `test` (`frac_reward_zero_std=0.8857`, `dynamic_filter_rate=0.8786`, loss collapsed to `0.0006`). Cause: static `random.Random(f"{seed}:{i}")` prefix reused across all 4 epochs + epoch 4 saved as `final/` (even after `eval_loss` rose `0.2427 → 0.2635`).
+
+| Arm | `k` | `train_loss` | `eval_loss` | Gap (`eval − train`) | `eval_entropy` | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| SmolLM2 LoRA | 0 | `0.3069` | `0.4247` | `+0.1178` | `0.3706` | Healthy |
+| SmolLM2 LoRA | 1 | `0.1869` | `0.3261` | `+0.1392` | `0.2050` | Healthy |
+| SmolLM2 LoRA | 3 | **`0.0132`** | `0.2427 → 0.2635` | **`+0.2503`** | **`0.0315`** | **Memorized** |
+| **Gemma LoRA** | 0 | `0.4828` | `0.5205` | `+0.0377` | `0.3931` | Healthy |
+| **Gemma LoRA** | 1 | `0.3344` | `0.4003` | `+0.0659` | `0.2240` | Healthy |
+| **Gemma LoRA** | 3 | **`0.2257`** | **`0.2721`** | **`+0.0464`** | **`0.0981`** | **Healthy** |
+| Gemma Full-FT | 0 | `0.2296` | `0.6710` | **`+0.4414`** | `0.5259` | Overfit |
+| Gemma Full-FT | 1 | `0.1881` | `0.3590` | `+0.1709` | `0.1979` | Mild overfit |
+| Gemma Full-FT | 3 | **`0.0285`** | `0.2652` | **`+0.2367`** | **`0.0606`** | **Memorized** |
+
+- **Future SFT fix:** rotate demos deterministically per `(epoch, row)` (e.g. `f"{seed}:{epoch}:{i}"`, since any static prefix repeated across epochs fingerprints training rows) + `load_best_model_at_end=True`.
+- **Next:** all three **Gemma LoRA (`k=0, 1, 3`)** checkpoints are clean and safe for GRPO/DAPO; launching Gemma LoRA `k=0` (`c9b9222`, patches local `base_model_name_or_path` to `google/gemma-3-270m-it` before loading).
