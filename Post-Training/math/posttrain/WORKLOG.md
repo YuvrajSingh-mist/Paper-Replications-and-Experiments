@@ -470,21 +470,13 @@ Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/`
 
 **Read:** Unlike SmolLM2 (`92.6%` tags at `k=5`), Gemma-3-270m-it barely follows `<reasoning>`/`<answer>` from demos alone (**`4.1%` proper tags**, `36.6%` unclosed at `k=5`; `strict=0.0035`). `flex` peaks at `k=1` (`0.0975`) and **drops back to `0.0680` at `k=5`**. SFT (`0.1064–0.1112` strict at `k=1`) gives a **`30–32×` strict jump** over best base `k=5`.
 
-### Gemma-3-270m-it — Unified Inspect AI `eval-k=0` (`n=1319`, `hf/`, `bfloat16`, greedy `do_sample=False`, `max_tokens=1024`)
-
-Replaced earlier `lm-eval` (`k=0..5`) numbers with a single question-only (`eval-k=0`, zero demo variance) Inspect AI `hf/` `bfloat16` benchmark matching training precision. LoRA adapters merged `fp32 → bf16`.
+### Gemma-3-270m-it — Baseline (`n=1319`, Inspect AI `hf/`, `bfloat16`, greedy `do_sample=False`, `max_tokens=1024`)
 
 | Arm | Train k | `pass@1` (`math-verify`) | `strict_tag` (`<answer>`) | Exact tags | Unclosed | No tags |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Base (`gemma-3-270m-it`) | — | 0.0849 | 0.0000 | 0.00% | 0.00% | 100.00% |
-| Full-FT (`mathy-gemma-sft-k0`) | 0 | 0.0569 | 0.0569 | 0.00% | 16.00% | 0.00% |
-| **Full-FT (`mathy-gemma-sft-k1`)** | **1** | **0.1008** | **0.1008** | 0.00% | 0.68% | 0.00% |
-| Full-FT (`mathy-gemma-sft-k3`) | 3 | 0.0895 | 0.0895 | 0.00% | 0.08% | 0.00% |
-| LoRA (`mathy-gemma-sft-lora-k0`) | 0 | 0.0644 | 0.0644 | 0.00% | 81.35% | 4.70% |
-| LoRA (`mathy-gemma-sft-lora-k1`) | 1 | 0.1001 | 0.1001 | 0.00% | 5.61% | 0.00% |
-| LoRA (`mathy-gemma-sft-lora-k3`) | 3 | 0.0948 | 0.0948 | 0.08% | 0.15% | 0.00% |
 
-_Runner: `src/eval/gsm8k_inspect.py` (replaces `lm-eval`). Local logs: `outputs/inspect_eval_hf_bf16_k0/gemma-*/summary.json`. **`exact_pct` is now the primary tag metric** (`^<reasoning>...</reasoning><answer>...</answer>$` — dropped `proper_pct` because it ignored looping past `</answer>`)._
+_All 6 earlier Gemma SFT/LoRA runs (`mathy-gemma-sft-{k0,k1,k3}`, `mathy-gemma-sft-lora-{k0,k1,k3}`) + their `Mathy` artifacts (`sft/gemma-*`, `trackio/mathy-gemma-*`, `lm_eval` runs) and local eval dirs were **invalidated and removed on `2026-12-31`**: `src/sft/train.py` overwrote Gemma's chat template with `SMOLLM_TRAINING_CHAT_TEMPLATE` (`<|im_start|>`/`<|im_end|>`), so all 6 models looped infinitely past `</answer>` (`exact_pct = 0.00%`, `0.08%` on `lora-k3`). Fixed in `smollm-gsm8k` `afcffb1` (native `<start_of_turn>`/`<end_of_turn>` preserved with `{% generation %}` markers). Retraining pending._
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
