@@ -476,7 +476,13 @@ Source: `mini3:outputs/lm_eval/gemma-3-270m-it-reasoning-gsm8k-k0-1-3-5-3seeds/`
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Base (`gemma-3-270m-it`) | — | 0.0849 | 0.0000 | 0.00% | 0.00% | 100.00% |
 
-_All 6 earlier Gemma SFT/LoRA runs (`mathy-gemma-sft-{k0,k1,k3}`, `mathy-gemma-sft-lora-{k0,k1,k3}`) + their `Mathy` artifacts (`sft/gemma-*`, `trackio/mathy-gemma-*`, `lm_eval` runs) and local eval dirs were **invalidated and removed on `2026-12-31`**: `src/sft/train.py` overwrote Gemma's chat template with `SMOLLM_TRAINING_CHAT_TEMPLATE` (`<|im_start|>`/`<|im_end|>`), so all 6 models looped infinitely past `</answer>` (`exact_pct = 0.00%`, `0.08%` on `lora-k3`). Fixed in `smollm-gsm8k` `afcffb1` (native `<start_of_turn>`/`<end_of_turn>` preserved with `{% generation %}` markers). Retraining pending._
+_All 6 earlier Gemma SFT/LoRA runs (`mathy-gemma-sft-{k0,k1,k3}`, `mathy-gemma-sft-lora-{k0,k1,k3}`) + their `Mathy` artifacts (`sft/gemma-*`, `trackio/mathy-gemma-*`, `lm_eval` runs) and local eval dirs were **invalidated and removed on `2026-12-31`**: `src/sft/train.py` overwrote Gemma's chat template with `SMOLLM_TRAINING_CHAT_TEMPLATE` (`<|im_start|>`/`<|im_end|>`), so all 6 models looped infinitely past `</answer>` (`exact_pct = 0.00%`, `0.08%` on `lora-k3`). Fixed in `gsm8k` `afcffb1` (native `<start_of_turn>`/`<end_of_turn>` preserved with `{% generation %}` markers). Retraining pending._
+
+_Additional SFT bug caught `2026-12-31`: earlier multi-turn few-shot rows appended demos as `role: "assistant"`, and the Jinja `{% generation %}` block wrapped **every** assistant turn instead of only the target answer — so `k=1` trained on `2×` assistant turns and `k=3` on `4×` (explaining `k=3`'s fast memorization and `eval_entropy` collapse to `0.0315`). Fixed cleanly in `gsm8k-final` (`a51ebca`) by converting all SFT data to **strict single-turn** `['system', 'user', 'assistant']` with demos inside the `user` prompt, plus a startup assertion verifying single-turn roles, non-zero `assistant_masks`, and native EOS (`<end_of_turn>` / `<|im_end|>`)._
+
+## Unsloth SFT & GRPO (`gsm8k-final`, Vast.ai L4 24GB)
+
+Fresh single-turn GSM8K chapter starting `2026-12-31` on branch `gsm8k-final` (`a51ebca`) — Unsloth-accelerated SFT (LoRA & full-FT) and GRPO on Vast.ai L4 24GB with deterministic `train` (`6,726`) / `val` (`747`) split (`test = 1,319` held out strictly for final eval).
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
