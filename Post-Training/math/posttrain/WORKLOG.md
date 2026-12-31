@@ -497,6 +497,8 @@ Fresh single-turn GSM8K chapter starting `2026-12-31` on branch `gsm8k-final` (`
 | Full-FT `k=1` | `2.0513e-5` | — | **`5.8021e-5`** |
 | Full-FT `k=3` | `5.6115e-5` | — | **`1.5872e-4`** |
 
+_Empirical finding (`2026-12-31`, `gemma-lora-k0`, `packing=false`, `bs=4×4=16`): `√8` LR (`4.4395e-4`) with `r=8, α=128` (`16×`) **overshot** before completing epoch 1 — early-stopped at `step 300` (ep `0.71`), `eval_loss` stalled at `0.6841`, `exact_pct` dropped `81.79% → 80.72% → 61.31%`, and `pass@1` dropped `0.0308 → 0.0348 → 0.0187`. (Also caught & removed incompatible `torchao==0.18.0` on `torch==2.6.0` that broke `gsm8k_inspect.py`'s `peft` import.) Reverted to **original Optuna LRs** (`LoRA k=0: 1.5696e-4`, `k=1,3: 2.6070e-4`, `Full-FT: 1.3067e-5 / 2.0513e-5 / 5.6115e-5`) with `packing=false` (exact `1,684` steps across all 12 runs, mid-train `val` + final `test` Inspect AI evals)._
+
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
 | Arm | k | Eval Mode | strict / `pass@1` | `pass@8` | `pass^8` | Proper tags | Exact tags | Any tag | Unclosed | No tags |
