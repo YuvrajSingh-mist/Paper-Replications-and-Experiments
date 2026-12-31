@@ -217,30 +217,42 @@ def train_from_config(
     data_cfg = cfg["data"]
     num_fewshot = int(data_cfg.get("num_fewshot") or 0)
     fewshot_seed = int(data_cfg.get("fewshot_seed") or 7)
+    val_fraction = float(data_cfg.get("val_fraction") or 0.0)
+    val_seed = int(data_cfg.get("val_seed") if data_cfg.get("val_seed") is not None else cfg.get("seed", 42))
+    train_split = str(data_cfg.get("train_split", "train"))
+    eval_split = data_cfg.get("eval_split")
     train_ds = build_gsm8k_sft_dataset(
         dataset_name=data_cfg.get("dataset_name", "openai/gsm8k"),
         subset=data_cfg.get("subset", "main"),
-        split=data_cfg.get("train_split", "train"),
+        split=train_split,
         max_samples=data_cfg.get("max_train_samples"),
         num_fewshot=num_fewshot,
         fewshot_seed=fewshot_seed,
+        val_fraction=val_fraction,
+        val_seed=val_seed,
     )
     eval_ds = None
-    if data_cfg.get("eval_split"):
+    if eval_split:
         eval_ds = build_gsm8k_sft_dataset(
             dataset_name=data_cfg.get("dataset_name", "openai/gsm8k"),
             subset=data_cfg.get("subset", "main"),
-            split=data_cfg["eval_split"],
+            split=str(eval_split),
             max_samples=data_cfg.get("max_eval_samples"),
             num_fewshot=num_fewshot,
             fewshot_seed=fewshot_seed,
-            # Test targets: demos always from train (no test→test leakage).
-            fewshot_pool_split=data_cfg.get("train_split", "train") if num_fewshot else None,
+            # Val/test targets: demos always from train subset (no leakage).
+            fewshot_pool_split=train_split if num_fewshot else None,
+            val_fraction=val_fraction,
+            val_seed=val_seed,
         )
     logger.info(
-        "train=%d eval=%s num_fewshot=%d fewshot_seed=%d",
+        "train=%d (split=%s) eval=%s (split=%s) val_fraction=%.3f val_seed=%d num_fewshot=%d fewshot_seed=%d",
         len(train_ds),
+        train_split,
         len(eval_ds) if eval_ds else None,
+        eval_split,
+        val_fraction,
+        val_seed,
         num_fewshot,
         fewshot_seed,
     )

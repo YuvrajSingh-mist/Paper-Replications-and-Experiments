@@ -22,7 +22,9 @@ data:
   dataset_name: openai/gsm8k
   subset: main
   train_split: train
-  eval_split: test
+  eval_split: val
+  val_fraction: 0.1
+  val_seed: 42
   max_train_samples: null
   max_eval_samples: null
   num_fewshot: 0
