@@ -480,9 +480,22 @@ _All 6 earlier Gemma SFT/LoRA runs (`mathy-gemma-sft-{k0,k1,k3}`, `mathy-gemma-s
 
 _Additional SFT bug caught `2026-12-31`: earlier multi-turn few-shot rows appended demos as `role: "assistant"`, and the Jinja `{% generation %}` block wrapped **every** assistant turn instead of only the target answer — so `k=1` trained on `2×` assistant turns and `k=3` on `4×` (explaining `k=3`'s fast memorization and `eval_entropy` collapse to `0.0315`). Fixed cleanly in `gsm8k-final` (`a51ebca`) by converting all SFT data to **strict single-turn** `['system', 'user', 'assistant']` with demos inside the `user` prompt, plus a startup assertion verifying single-turn roles, non-zero `assistant_masks`, and native EOS (`<end_of_turn>` / `<|im_end|>`)._
 
-## Unsloth SFT & GRPO (`gsm8k-final`, Vast.ai L4 24GB)
+## Unsloth SFT & GRPO (`gsm8k-final`, Vast.ai RTX 3090 24GB)
 
-Fresh single-turn GSM8K chapter starting `2026-12-31` on branch `gsm8k-final` (`a51ebca`) — Unsloth-accelerated SFT (LoRA & full-FT) and GRPO on Vast.ai L4 24GB with deterministic `train` (`6,726`) / `val` (`747`) split (`test = 1,319` held out strictly for final eval).
+Fresh single-turn GSM8K chapter starting `2026-12-31` on branch `gsm8k-final` (`241f133`) — Unsloth-accelerated SFT (LoRA & full-FT) on Vast.ai RTX 3090 24GB (`$0.213/hr`, `bf16`, `bs=16`, `eval_bs=16`, `packing=true`, `gradient_checkpointing=false`, `eval_steps=save_steps=100`, `early_stopping_patience=2`, `load_best_model_at_end=true`) with deterministic `train` (`6,726`) / `val` (`747`) split (`test = 1,319` held out strictly for final Inspect AI eval).
+
+### Batch-size LR scaling & LoRA hyperparameters (`bs=2 → bs=16`, `X = 8`)
+
+- **AdamW LR scaling:** Linear `×X` scaling is for SGD. For adaptive optimizers (**AdamW**), **Malladi et al. (2022)** (*"On the SDEs and Scaling Rules for Adaptive Gradient Algorithms"*) gives **square-root scaling**: $\eta_{\text{new}} = \eta_{\text{base}} \times \sqrt{B_{\text{new}} / B_{\text{base}}} = \eta_{\text{base}} \times \sqrt{8} \approx \eta_{\text{base}} \times 2.8284$.
+- **LoRA `r` and `alpha`:** Left **unchanged** when scaling batch size — `r` sets subspace capacity and $\alpha / r$ is a fixed scaling factor on $BAx$, neither of which depends on batch size (**rsLoRA**, Kalajdzievski 2023, addresses scaling with *rank* $r$ via $\alpha / \sqrt{r}$, not batch size).
+
+| Arm | Optuna LR (`bs=2`) | `r`, `α` (unchanged) | Scaled LR (`bs=16`, `×√8`) |
+| --- | ---: | --- | ---: |
+| LoRA `k=0` | `1.5696e-4` | `r=8, α=128` | **`4.4395e-4`** |
+| LoRA `k=1, 3` | `2.6070e-4` | `r=16, α=128` | **`7.3737e-4`** |
+| Full-FT `k=0` | `1.3067e-5` | — | **`3.6958e-5`** |
+| Full-FT `k=1` | `2.0513e-5` | — | **`5.8021e-5`** |
+| Full-FT `k=3` | `5.6115e-5` | — | **`1.5872e-4`** |
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
