@@ -12,17 +12,17 @@ study:
   name: sft-gsm8k-lr-bs1-bf16-sub2k-k3-seed7
   direction: minimize
   storage: outputs/optuna/sft-gsm8k-lr-k3.db
-  n_trials: 8
+  n_trials: 20
   seed: 42
   pruner:
     type: median
-    n_startup_trials: 2
+    n_startup_trials: 4
     n_warmup_steps: 0
     interval_steps: 1
 trial:
   num_train_epochs: 1
   max_steps: null
-  eval_steps: 100
+  eval_steps: 25
   max_train_samples: 2048
   max_eval_samples: 256
   output_root: outputs/optuna/sft-gsm8k-lr-k3
@@ -34,14 +34,15 @@ trial:
     fewshot_seed: 7
   train_overrides:
     max_length: 2048
-    packing: false
-    per_device_train_batch_size: 1
-    per_device_eval_batch_size: 1
-    gradient_accumulation_steps: 2
+    packing: true
+    per_device_train_batch_size: 4
+    per_device_eval_batch_size: 4
+    gradient_accumulation_steps: 4
+    gradient_checkpointing: true
 search:
   learning_rate:
     type: float
-    low: 1.0e-05
+    low: 3.0e-05
     high: 0.001
     log: true
 search_lora:

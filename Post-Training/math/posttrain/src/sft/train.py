@@ -329,6 +329,7 @@ def train_from_config(
     optuna_trial: Any | None = None,
     extra_callbacks: list[TrainerCallback] | None = None,
     resume_from_checkpoint: bool | str | None = None,
+    run_mid_inspect: bool = True,
 ) -> dict[str, float]:
     """Run one SFT job. Returns metrics (includes eval_loss when eval ran)."""
     cfg = copy.deepcopy(cfg)
@@ -662,7 +663,7 @@ def train_from_config(
     inspect_mid_cfg: dict[str, Any] = {}
     if eval_cfg_path.is_file():
         inspect_mid_cfg = ((load_config(eval_cfg_path).get("inspect") or {}).get("mid_train")) or {}
-    if has_eval and bool(inspect_mid_cfg.get("enabled", False)):
+    if run_mid_inspect and has_eval and bool(inspect_mid_cfg.get("enabled", False)):
         trainer.add_callback(
             InspectMidTrainCallback(
                 tokenizer=tokenizer,

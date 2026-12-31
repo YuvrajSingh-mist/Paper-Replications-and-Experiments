@@ -146,6 +146,7 @@ def _run_sft_trial(
         },
         save_model=False,
         optuna_trial=trial,
+        run_mid_inspect=False,
     )
 
 
