@@ -25,13 +25,7 @@ from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, score
 from inspect_ai.solver import TaskState, generate, solver, system_message
 from math_verify import ExprExtractionConfig, LatexExtractionConfig, parse, verify
 
-# Exact smollm-gsm8k system instruction
-SYSTEM_PROMPT = (
-    "You are an assistant expert at solving math problems. "
-    "Preceding user/assistant turns (if any) are few-shot examples — match their format and style. "
-    "Think step by step inside <reasoning>...</reasoning>, then put the final numeric "
-    "answer inside <answer>...</answer>."
-)
+from data.gsm8k import SYSTEM_PROMPT, _split_train_val_indices
 
 _PRED_EXTRACT = [ExprExtractionConfig(), LatexExtractionConfig()]
 _GOLD_EXTRACT = [ExprExtractionConfig()]
@@ -71,8 +65,19 @@ def score_answer(pred_text: str, gold: str) -> float | None:
         return None
 
 
-def _gsm8k_k0_samples(limit: int | None = None) -> list[Sample]:
-    raw = load_dataset("openai/gsm8k", "main", split="test")
+def _gsm8k_k0_samples(
+    split: str = "test",
+    limit: int | None = None,
+    val_fraction: float = 0.1,
+    val_seed: int = 42,
+) -> list[Sample]:
+    if split == "val":
+        all_train = list(load_dataset("openai/gsm8k", "main", split="train"))
+        valid = [ex for ex in all_train if extract_gsm8k_gold(ex["answer"]) is not None]
+        _, val_idxs = _split_train_val_indices(len(valid), val_fraction, val_seed)
+        raw = [valid[i] for i in val_idxs]
+    else:
+        raw = list(load_dataset("openai/gsm8k", "main", split=split))
     samples: list[Sample] = []
     for i, ex in enumerate(raw):
         gold = extract_gsm8k_gold(ex["answer"])
@@ -82,6 +87,41 @@ def _gsm8k_k0_samples(limit: int | None = None) -> list[Sample]:
         if limit is not None and len(samples) >= limit:
             break
     return samples
+
+
+def score_completions(completions: list[str], golds: list[str]) -> dict[str, float]:
+    """Score (completion, gold) pairs with the exact Inspect AI math-verify + tag metrics."""
+    n = len(completions)
+    if n == 0:
+        return {}
+    mv_ok = strict_ok = exact = any_tag = unclosed = no_tags = 0
+    for txt, gold in zip(completions, golds):
+        val = score_answer(txt, gold)
+        ok = bool(val is not None and val >= 0.5)
+        has_r = bool(_REASONING_TAG_RE.search(txt))
+        has_a = bool(_ANSWER_TAG_RE.search(txt))
+        has_any = bool(re.search(r"</?(reasoning|answer)>", txt, re.IGNORECASE))
+        if ok:
+            mv_ok += 1
+        if ok and has_a:
+            strict_ok += 1
+        if _EXACT_FORMAT_RE.match(txt):
+            exact += 1
+        if has_any:
+            any_tag += 1
+        if has_any and not (has_r and has_a):
+            unclosed += 1
+        if not has_any:
+            no_tags += 1
+    return {
+        "n": float(n),
+        "pass@1": round(mv_ok / n, 4),
+        "strict_tag": round(strict_ok / n, 4),
+        "exact_pct": round(100.0 * exact / n, 2),
+        "any_tag_pct": round(100.0 * any_tag / n, 2),
+        "unclosed_pct": round(100.0 * unclosed / n, 2),
+        "no_tags_pct": round(100.0 * no_tags / n, 2),
+    }
 
 
 @scorer(metrics=[accuracy()])
@@ -190,12 +230,20 @@ def main() -> None:
     ap.add_argument("--max-connections", type=int, default=32)
     ap.add_argument("--eval-seed", type=int, default=42)
     ap.add_argument("--k", type=int, default=1, help="k=1 greedy only; >1 also runs sampled k")
+    ap.add_argument("--split", choices=["val", "test"], default="test")
+    ap.add_argument("--val-fraction", type=float, default=0.1)
+    ap.add_argument("--val-seed", type=int, default=42)
     ap.add_argument("--limit", type=int, default=None)
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir) / args.slug
     out_dir.mkdir(parents=True, exist_ok=True)
-    samples = _gsm8k_k0_samples(limit=args.limit)
+    samples = _gsm8k_k0_samples(
+        split=args.split,
+        limit=args.limit,
+        val_fraction=args.val_fraction,
+        val_seed=args.val_seed,
+    )
 
     merged_tmp: Path | None = None
     try:
@@ -225,6 +273,7 @@ def main() -> None:
             "dtype": args.dtype,
             "batch_size": args.batch_size,
             "eval_k": 0,
+            "split": args.split,
             "n": len(samples),
             "max_tokens": args.max_tokens,
             "eval_seed": args.eval_seed,

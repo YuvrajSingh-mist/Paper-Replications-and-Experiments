@@ -144,6 +144,172 @@ def _patch_chat_template_for_assistant_only_loss(tokenizer: Any, model_name: str
         )
 
 
+class InspectMidTrainCallback(TrainerCallback):
+    """Run greedy eval-k=0 Inspect AI scoring (math-verify + tag stats) on val inside on_evaluate."""
+
+    def __init__(
+        self,
+        *,
+        tokenizer: Any,
+        out_dir: Path,
+        val_fraction: float = 0.1,
+        val_seed: int = 42,
+        max_samples: int | None = None,
+        batch_size: int = 32,
+        max_new_tokens: int = 1024,
+        report_to: list[str] | None = None,
+        is_unsloth: bool = False,
+    ) -> None:
+        self.tokenizer = tokenizer
+        self.out_dir = out_dir / "inspect_mid_val"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.val_fraction = float(val_fraction)
+        self.val_seed = int(val_seed)
+        self.max_samples = max_samples
+        self.batch_size = int(batch_size)
+        self.max_new_tokens = int(max_new_tokens)
+        self.report_to = list(report_to or [])
+        self.is_unsloth = is_unsloth
+        self._prompts: list[str] | None = None
+        self._golds: list[str] | None = None
+        self._last_eval_step = -1
+
+    def _load_val_prompts(self) -> tuple[list[str], list[str]]:
+        if self._prompts is not None and self._golds is not None:
+            return self._prompts, self._golds
+        from eval.gsm8k_inspect import SYSTEM_PROMPT, _gsm8k_k0_samples
+
+        samples = _gsm8k_k0_samples(
+            split="val",
+            limit=self.max_samples,
+            val_fraction=self.val_fraction,
+            val_seed=self.val_seed,
+        )
+        prompts: list[str] = []
+        golds: list[str] = []
+        for s in samples:
+            msgs = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": str(s.input)}]
+            prompts.append(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True))
+            golds.append(str(s.target))
+        self._prompts, self._golds = prompts, golds
+        return prompts, golds
+
+    def _eos_ids(self) -> list[int]:
+        ids: list[int] = []
+        if getattr(self.tokenizer, "eos_token_id", None) is not None:
+            if isinstance(self.tokenizer.eos_token_id, int):
+                ids.append(self.tokenizer.eos_token_id)
+            else:
+                ids.extend(int(x) for x in self.tokenizer.eos_token_id)
+        for tok_s in ("<end_of_turn>", "<|im_end|>"):
+            tid = self.tokenizer.convert_tokens_to_ids(tok_s)
+            if isinstance(tid, int) and tid >= 0 and tid != self.tokenizer.unk_token_id and tid not in ids:
+                ids.append(tid)
+        return ids or [1]
+
+    def on_evaluate(
+        self,
+        args: Any,
+        state: Any,
+        control: Any,
+        model: Any = None,
+        metrics: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        step = int(getattr(state, "global_step", 0))
+        if model is None or step == self._last_eval_step:
+            return
+        self._last_eval_step = step
+
+        import time
+        from eval.gsm8k_inspect import score_completions
+
+        prompts, golds = self._load_val_prompts()
+        t0 = time.time()
+        was_training = model.training
+        prev_padding_side = getattr(self.tokenizer, "padding_side", "right")
+        self.tokenizer.padding_side = "left"
+        device = next(model.parameters()).device
+        eos_ids = self._eos_ids()
+        pad_id = self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None else eos_ids[0]
+
+        if self.is_unsloth:
+            try:
+                from unsloth import FastLanguageModel
+
+                FastLanguageModel.for_inference(model)
+            except Exception:
+                pass
+        model.eval()
+        completions: list[str] = []
+        try:
+            with torch.inference_mode():
+                for start in range(0, len(prompts), self.batch_size):
+                    batch = prompts[start : start + self.batch_size]
+                    enc = self.tokenizer(
+                        batch,
+                        return_tensors="pt",
+                        padding=True,
+                        truncation=True,
+                        max_length=1024,
+                    ).to(device)
+                    out = model.generate(
+                        **enc,
+                        max_new_tokens=self.max_new_tokens,
+                        do_sample=False,
+                        eos_token_id=eos_ids,
+                        pad_token_id=pad_id,
+                    )
+                    prompt_len = enc["input_ids"].shape[1]
+                    for seq in out:
+                        completions.append(self.tokenizer.decode(seq[prompt_len:], skip_special_tokens=True))
+        finally:
+            self.tokenizer.padding_side = prev_padding_side
+            if self.is_unsloth:
+                try:
+                    from unsloth import FastLanguageModel
+
+                    FastLanguageModel.for_training(model)
+                except Exception:
+                    pass
+            if was_training:
+                model.train()
+
+        stats = score_completions(completions, golds)
+        dt = round(time.time() - t0, 1)
+        stats["elapsed_sec"] = dt
+        stats["step"] = step
+        (self.out_dir / f"step_{step}.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
+        logger.info(
+            "inspect_mid_val step=%d n=%d pass@1=%.4f strict=%.4f exact=%.2f%% (%.1fs)",
+            step,
+            int(stats.get("n", 0)),
+            stats.get("pass@1", 0.0),
+            stats.get("strict_tag", 0.0),
+            stats.get("exact_pct", 0.0),
+            dt,
+        )
+        # Inject into metrics dict so JsonlMetricsCallback + log_history capture them cleanly.
+        if metrics is not None:
+            metrics["eval_pass@1"] = float(stats.get("pass@1", 0.0))
+            metrics["eval_strict_tag"] = float(stats.get("strict_tag", 0.0))
+            metrics["eval_exact_pct"] = float(stats.get("exact_pct", 0.0))
+        if "trackio" in self.report_to:
+            try:
+                import trackio
+
+                trackio.log(
+                    {
+                        "eval/pass@1": float(stats.get("pass@1", 0.0)),
+                        "eval/strict_tag": float(stats.get("strict_tag", 0.0)),
+                        "eval/exact_pct": float(stats.get("exact_pct", 0.0)),
+                    },
+                    step=step,
+                )
+            except Exception as exc:
+                logger.warning("trackio inspect_mid_val log failed: %s", exc)
+
+
 def train_from_config(
     cfg: dict[str, Any],
     *,
@@ -491,6 +657,25 @@ def train_from_config(
     trainer = SFTTrainer(**trainer_kwargs)
     # Hygiene first so Trackio never sees mean_token_accuracy; adds eval tok/s + elapsed_sec.
     trainer.callback_handler.callbacks.insert(0, MetricsHygieneCallback())
+    # Mid-training Inspect AI eval on val split (reads configs/eval.yaml -> inspect.mid_train).
+    eval_cfg_path = PROJECT_ROOT / "configs" / "eval.yaml"
+    inspect_mid_cfg: dict[str, Any] = {}
+    if eval_cfg_path.is_file():
+        inspect_mid_cfg = ((load_config(eval_cfg_path).get("inspect") or {}).get("mid_train")) or {}
+    if has_eval and bool(inspect_mid_cfg.get("enabled", False)):
+        trainer.add_callback(
+            InspectMidTrainCallback(
+                tokenizer=tokenizer,
+                out_dir=out,
+                val_fraction=float(inspect_mid_cfg.get("val_fraction", val_fraction or 0.1)),
+                val_seed=int(inspect_mid_cfg.get("val_seed", val_seed)),
+                max_samples=inspect_mid_cfg.get("max_samples"),
+                batch_size=32,
+                max_new_tokens=int(((load_config(eval_cfg_path).get("inspect") or {}).get("max_tokens", 1024))),
+                report_to=report,
+                is_unsloth=use_unsloth,
+            )
+        )
     trainer.add_callback(JsonlMetricsCallback(out / "metrics.jsonl"))
     if torch.backends.mps.is_available():
         trainer.add_callback(MpsCacheCallback(every_steps=5))
