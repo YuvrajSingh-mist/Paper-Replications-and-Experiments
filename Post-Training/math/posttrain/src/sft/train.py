@@ -9,11 +9,22 @@ from __future__ import annotations
 
 import argparse
 import copy
+import importlib.util
 import json
 import logging
 import os
 from pathlib import Path
 from typing import Any
+
+# Unsloth must be imported BEFORE trl/transformers/peft on CUDA for fast kernels.
+_HAS_UNSLOTH = False
+if os.environ.get("MATHY_USE_UNSLOTH", "auto").lower() not in {"0", "false", "no"}:
+    if importlib.util.find_spec("unsloth") is not None:
+        try:
+            import unsloth  # noqa: F401
+            _HAS_UNSLOTH = True
+        except Exception as _exc:
+            logging.getLogger("sft.train").warning("unsloth import skipped: %s", _exc)
 
 import torch
 import wandb
@@ -176,47 +187,98 @@ def train_from_config(
     if logging_steps is not None:
         cfg.setdefault("train", {})["logging_steps"] = int(logging_steps)
 
-    tokenizer = AutoTokenizer.from_pretrained(cfg["model_name"], trust_remote_code=True)
-    if tokenizer.pad_token is None:
-        tokenizer.pad_token = tokenizer.eos_token
-
     t_preview = cfg.get("train") or {}
-    if bool(t_preview.get("assistant_only_loss", True)):
-        _patch_chat_template_for_assistant_only_loss(tokenizer, cfg["model_name"])
+    unsloth_cfg = cfg.get("unsloth") or {}
+    unsloth_setting = unsloth_cfg.get("enabled", "auto")
+    if isinstance(unsloth_setting, str) and unsloth_setting.lower() == "auto":
+        use_unsloth = _HAS_UNSLOTH and torch.cuda.is_available()
+    else:
+        use_unsloth = bool(unsloth_setting) and _HAS_UNSLOTH and torch.cuda.is_available()
 
-    use_bf16 = bool((cfg.get("train") or {}).get("bf16", False))
+    use_bf16 = bool(t_preview.get("bf16", False))
     dtype = pick_torch_dtype(bf16=use_bf16)
     use_peft = bool((cfg.get("lora") or {}).get("enabled", False))
-    logger.info(
-        "loading %s dtype=%s device=accelerate-auto use_peft=%s lr=%s bf16=%s",
-        cfg["model_name"],
-        dtype,
-        use_peft,
-        cfg["train"]["learning_rate"],
-        use_bf16,
-    )
-    model = AutoModelForCausalLM.from_pretrained(
-        cfg["model_name"],
-        dtype=dtype,
-        trust_remote_code=True,
-    )
+    max_length = int(t_preview.get("max_length", 2048))
 
     peft_config = None
-    if use_peft:
-        lora_cfg = cfg["lora"]
-        peft_config = LoraConfig(
-            r=int(lora_cfg.get("r", 16)),
-            lora_alpha=int(lora_cfg.get("alpha", 32)),
-            lora_dropout=float(lora_cfg.get("dropout", 0.05)),
-            target_modules=list(
-                lora_cfg.get(
-                    "target_modules",
-                    ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-                )
-            ),
-            task_type="CAUSAL_LM",
-            bias="none",
+    if use_unsloth:
+        from unsloth import FastLanguageModel
+
+        logger.info(
+            "loading %s via Unsloth dtype=%s max_seq_length=%d use_peft=%s load_in_4bit=%s lr=%s bf16=%s",
+            cfg["model_name"],
+            dtype,
+            max_length,
+            use_peft,
+            bool(unsloth_cfg.get("load_in_4bit", False)),
+            cfg["train"]["learning_rate"],
+            use_bf16,
         )
+        model, tokenizer = FastLanguageModel.from_pretrained(
+            model_name=cfg["model_name"],
+            max_seq_length=max_length,
+            dtype=dtype,
+            load_in_4bit=bool(unsloth_cfg.get("load_in_4bit", False)),
+            full_finetuning=not use_peft,
+            trust_remote_code=True,
+        )
+        if tokenizer.pad_token is None:
+            tokenizer.pad_token = tokenizer.eos_token
+        if use_peft:
+            lora_cfg = cfg["lora"]
+            lora_dropout = float(lora_cfg.get("dropout", 0.0))
+            if lora_dropout != 0.0:
+                logger.info("unsloth prefers lora_dropout=0.0 for fast kernels (configured=%s)", lora_dropout)
+            model = FastLanguageModel.get_peft_model(
+                model,
+                r=int(lora_cfg.get("r", 16)),
+                lora_alpha=int(lora_cfg.get("alpha", 128)),
+                lora_dropout=lora_dropout,
+                target_modules=list(
+                    lora_cfg.get(
+                        "target_modules",
+                        ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+                    )
+                ),
+                use_gradient_checkpointing="unsloth" if bool(t_preview.get("gradient_checkpointing", True)) else False,
+                random_state=int(cfg.get("seed", 42)),
+                bias="none",
+            )
+    else:
+        tokenizer = AutoTokenizer.from_pretrained(cfg["model_name"], trust_remote_code=True)
+        if tokenizer.pad_token is None:
+            tokenizer.pad_token = tokenizer.eos_token
+        logger.info(
+            "loading %s dtype=%s device=accelerate-auto use_peft=%s lr=%s bf16=%s",
+            cfg["model_name"],
+            dtype,
+            use_peft,
+            cfg["train"]["learning_rate"],
+            use_bf16,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            cfg["model_name"],
+            dtype=dtype,
+            trust_remote_code=True,
+        )
+        if use_peft:
+            lora_cfg = cfg["lora"]
+            peft_config = LoraConfig(
+                r=int(lora_cfg.get("r", 16)),
+                lora_alpha=int(lora_cfg.get("alpha", 32)),
+                lora_dropout=float(lora_cfg.get("dropout", 0.05)),
+                target_modules=list(
+                    lora_cfg.get(
+                        "target_modules",
+                        ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+                    )
+                ),
+                task_type="CAUSAL_LM",
+                bias="none",
+            )
+
+    if bool(t_preview.get("assistant_only_loss", True)):
+        _patch_chat_template_for_assistant_only_loss(tokenizer, cfg["model_name"])
 
     data_cfg = cfg["data"]
     num_fewshot = int(data_cfg.get("num_fewshot") or 0)
@@ -261,6 +323,32 @@ def train_from_config(
         fewshot_seed,
     )
 
+    # Sanity guard: enforce single-turn [system, user, assistant] and verify assistant mask + EOS token.
+    if len(train_ds) > 0:
+        sample_msgs = train_ds[0]["messages"]
+        roles = [m["role"] for m in sample_msgs]
+        if roles != ["system", "user", "assistant"]:
+            raise ValueError(f"Expected single-turn ['system', 'user', 'assistant'], got {roles}")
+        if bool(t_preview.get("assistant_only_loss", True)):
+            chk = tokenizer.apply_chat_template(
+                sample_msgs, tokenize=True, return_assistant_tokens_mask=True, return_dict=True
+            )
+            mask = chk["assistant_masks"]
+            trained_txt = tokenizer.decode([i for i, m in zip(chk["input_ids"], mask) if m == 1])
+            if sum(mask) == 0:
+                raise RuntimeError("assistant_masks is all zeros — refusing to train with zero loss!")
+            if "<end_of_turn>" not in trained_txt and "<|im_end|>" not in trained_txt:
+                raise RuntimeError(
+                    f"Trained assistant completion is missing native stop token (<end_of_turn> or <|im_end|>): "
+                    f"{trained_txt[-80:]!r}"
+                )
+            logger.info(
+                "chat_template guard OK: trained_tokens=%d/%d tail=%r",
+                sum(mask),
+                len(mask),
+                trained_txt[-40:],
+            )
+
     t = cfg["train"]
     resolved_run_name = run_name or str(
         track.get("run_name") or wandb_cfg.get("run_name") or out.name
@@ -290,6 +378,7 @@ def train_from_config(
         "pad_to_multiple_of": t.get("pad_to_multiple_of"),
         "assistant_only_loss": bool(t.get("assistant_only_loss", True)),
         "use_peft": use_peft,
+        "use_unsloth": use_unsloth,
         "train_samples": len(train_ds),
         "eval_samples": len(eval_ds) if eval_ds else 0,
         "report_to": report,
@@ -367,7 +456,8 @@ def train_from_config(
             int(t["pad_to_multiple_of"]) if t.get("pad_to_multiple_of") is not None else None
         ),
         assistant_only_loss=bool(t.get("assistant_only_loss", True)),
-        gradient_checkpointing=bool(t.get("gradient_checkpointing", True)),
+        # When Unsloth wraps LoRA, it configures use_gradient_checkpointing="unsloth" itself.
+        gradient_checkpointing=False if (use_unsloth and use_peft) else bool(t.get("gradient_checkpointing", True)),
         dataloader_pin_memory=bool(t.get("dataloader_pin_memory", False)),
         dataloader_num_workers=int(t.get("dataloader_num_workers", 0)),
         # Enables train_runtime + train_tokens_per_second on each log (HF speed_metrics).

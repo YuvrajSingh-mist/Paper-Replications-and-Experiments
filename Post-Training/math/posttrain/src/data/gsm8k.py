@@ -51,14 +51,24 @@ def _to_sft_messages(
     final: str,
     demos: list[tuple[str, str, str]] | None = None,
 ) -> list[dict[str, str]]:
-    """SFT chat: system + optional few-shot (user/assistant) turns + target Q/A."""
-    messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for dq, dr, df in demos or []:
-        messages.append({"role": "user", "content": dq})
-        messages.append({"role": "assistant", "content": _assistant_content(dr, df)})
-    messages.append({"role": "user", "content": question})
-    messages.append({"role": "assistant", "content": _assistant_content(reasoning, final)})
-    return messages
+    """Single-turn SFT chat: system + user (with optional in-prompt demos) + target assistant."""
+    if demos:
+        blocks = [
+            f"Example {idx}:\nQuestion: {dq}\nAnswer:\n{_assistant_content(dr, df)}"
+            for idx, (dq, dr, df) in enumerate(demos, start=1)
+        ]
+        user_content = (
+            "Here are some examples:\n\n"
+            + "\n\n".join(blocks)
+            + f"\n\nNow solve this problem:\nQuestion: {question}"
+        )
+    else:
+        user_content = question
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_content},
+        {"role": "assistant", "content": _assistant_content(reasoning, final)},
+    ]
 
 
 def _parse_split(

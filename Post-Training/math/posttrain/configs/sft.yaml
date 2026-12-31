@@ -74,3 +74,6 @@ lora:
   - down_proj
   hub_model_id: YuvrajSingh9886/mathy-smollm2-sft-lora-k0
   tracking_project: mathy-sft-lora
+unsloth:
+  enabled: auto
+  load_in_4bit: false
