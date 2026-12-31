@@ -497,7 +497,28 @@ Fresh single-turn GSM8K chapter starting `2026-12-31` on branch `gsm8k-final` (`
 | Full-FT `k=1` | `2.0513e-5` | — | **`5.8021e-5`** |
 | Full-FT `k=3` | `5.6115e-5` | — | **`1.5872e-4`** |
 
-_Empirical finding (`2026-12-31`, `gemma-lora-k0`, `packing=false`, `bs=4×4=16`): `√8` LR (`4.4395e-4`) with `r=8, α=128` (`16×`) **overshot** before completing epoch 1 — early-stopped at `step 300` (ep `0.71`), `eval_loss` stalled at `0.6841`, `exact_pct` dropped `81.79% → 80.72% → 61.31%`, and `pass@1` dropped `0.0308 → 0.0348 → 0.0187`. (Also caught & removed incompatible `torchao==0.18.0` on `torch==2.6.0` that broke `gsm8k_inspect.py`'s `peft` import.) Reverted to **original Optuna LRs** (`LoRA k=0: 1.5696e-4`, `k=1,3: 2.6070e-4`, `Full-FT: 1.3067e-5 / 2.0513e-5 / 5.6115e-5`) with `packing=false` (exact `1,684` steps across all 12 runs, mid-train `val` + final `test` Inspect AI evals)._
+_Empirical finding (`2026-12-31`, `gemma-lora-k0`, `packing=false`, `bs=4×4=16`): `√8` LR (`4.4395e-4`) with `r=8, α=128` (`16×`) **overshot** before completing epoch 1 — early-stopped at `step 300` (ep `0.71`), `eval_loss` stalled at `0.6841`, `exact_pct` dropped `81.79% → 80.72% → 61.31%`, and `pass@1` dropped `0.0308 → 0.0348 → 0.0187`. (Also caught & removed incompatible `torchao==0.18.0` on `torch==2.6.0` that broke `gsm8k_inspect.py`'s `peft` import.) Instead of reusing old multi-turn/Mac-Mini recipes, ran fresh single-turn Unsloth Optuna tuning across all 12 arms below._
+
+### Single-turn Unsloth Optuna Tuning (12/12, Vast.ai RTX 3090 24GB)
+
+Config: `configs/sft_optuna.yaml` (`4ea1cac`) · `n_trials=20` · `TPESampler(seed=42)` · `MedianPruner(n_startup_trials=4, interval_steps=1)` · `packing=true` · `bs=4×4=16` · `gradient_checkpointing=true` · `lr ∈ [3e-5, 1e-3]` log-uniform · `1` epoch · `max_train_samples=2048` / `max_eval_samples=256` · `eval_steps=25` · `run_mid_inspect=False`. Uploaded to `YuvrajSingh9886/Mathy` (`optuna/<study>/`, `optuna/<study>.db`, `trackio/<project>/<project>.db`).
+
+| Study | Best Trial | Best `eval_loss` | Complete / Pruned | Winner |
+| --- | ---: | ---: | ---: | --- |
+| `gemma-sft-lora-k0` | `t11` | `0.6730` | `10 / 10` | `lr=4.1714e-4, r=64, α=128` |
+| `gemma-sft-lora-k1` | `t12` | `0.6555` | `9 / 11` | `lr=6.1552e-4, r=64, α=128` |
+| `gemma-sft-lora-k3` | `t19` | `0.6290` | `9 / 11` | `lr=4.0383e-4, r=64, α=128` |
+| `gemma-sft-full-k0` | `t11` | `0.6409` | `12 / 8` | `lr=3.0201e-5` |
+| `gemma-sft-full-k1` | `t16` | `0.6090` | `13 / 7` | `lr=4.7330e-5` |
+| `gemma-sft-full-k3` | `t17` | `0.5856` | `12 / 8` | `lr=4.2237e-5` |
+| `smollm2-sft-lora-k0` | `t14` | `0.5383` | `14 / 6` | `lr=9.7357e-4, r=32, α=128` |
+| `smollm2-sft-lora-k1` | `t14` | `0.5135` | `14 / 6` | `lr=9.7357e-4, r=32, α=128` |
+| `smollm2-sft-lora-k3` | `t14` | `0.4968` | `14 / 6` | `lr=9.7357e-4, r=32, α=128` |
+| `smollm2-sft-full-k0` | `t08` | `0.5223` | `10 / 10` | `lr=2.4691e-4` |
+| `smollm2-sft-full-k1` | `t03` | `0.5010` | `11 / 9` | `lr=2.4480e-4` |
+| `smollm2-sft-full-k3` | `t15` | `0.4904` | `10 / 10` | `lr=2.2803e-4` |
+
+_Notes: `gemma-sft-full-*` clustered near the `3e-5` floor (`3.02e-5–4.73e-5`). `smollm2-sft-lora-*` all picked `t14` (`lr=9.74e-4, r=32, α=128`), and `smollm2-sft-full-*` all clustered tightly around `2.28e-4–2.47e-4`._
 
 ### SmolLM2-360M GRPO/DAPO — Scores & Tag Rates (`n=1319`, Inspect AI, `bf16`)
 
