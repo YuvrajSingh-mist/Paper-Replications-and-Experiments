@@ -34,3 +34,24 @@ passk:
   subset: main
   split: test
 
+# Inspect AI eval config (primary scorer: math-verify pass@1, strict_tag, exact_pct).
+inspect:
+  backend: hf
+  dtype: bfloat16
+  temperature: 0.0
+  max_tokens: 1024
+  num_fewshot: 0
+  seed: 42
+  mid_train:
+    enabled: true
+    split: val
+    val_fraction: 0.1
+    val_seed: 42
+    max_samples: null  # full val (747)
+    output_path: outputs/inspect_eval_val_bf16_k0
+  final:
+    enabled: true
+    split: test
+    max_samples: null  # full test (1319)
+    output_path: outputs/inspect_eval_hf_bf16_k0
+
